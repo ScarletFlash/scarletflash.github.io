@@ -1,0 +1,18 @@
+<ul
+  #list
+  role="list"
+  [class.grid-flow-col]="isRowLayout()"
+  [class.grid-flow-row]="!isRowLayout()"
+  [class.max-w-full]="!isRowLayout()"
+  class="mx-auto grid w-max auto-cols-fr gap-4"
+>
+  @for (contact of contacts(); track contact.href) {
+    <li class="grid">
+      <app-contact-button
+        [href]="contact.href"
+        [iconSrc]="contact.iconSrc"
+        [title]="contact.title"
+      />
+    </li>
+  }
+</ul>
