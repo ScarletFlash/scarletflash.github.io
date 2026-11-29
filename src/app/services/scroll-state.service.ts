@@ -2,6 +2,7 @@ import { DestroyRef, Service, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { filter } from 'rxjs';
+import { PAGE_START_SCROLL_POSITION } from '../../declarations/constants/page-start-scroll-position';
 import { BackgroundMotion } from '../../declarations/enums/background-motion.enum';
 import { PageDirection } from '../../declarations/enums/page-direction.enum';
 import { PageEdge } from '../../declarations/enums/page-edge.enum';
@@ -15,7 +16,6 @@ import { getScrollingElement } from '../../utilities/get-scrolling-element.utili
 import { isAtPageEnd } from '../../utilities/is-at-page-end.utility';
 import { isBackgroundMotion } from '../../utilities/is-background-motion.utility';
 import { isNavigationEnd } from '../../utilities/is-navigation-end.utility';
-import { PAGE_START_SCROLL_POSITION } from '../../utilities/page-start-scroll-position';
 
 const MINIMUM_PROGRESS = 0;
 const MAXIMUM_PROGRESS = 1;
