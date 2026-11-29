@@ -1,8 +1,7 @@
 import { Component, ViewEncapsulation, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router, RouterOutlet } from '@angular/router';
+import { EventType, Router, RouterOutlet, type Event } from '@angular/router';
 import { filter, take } from 'rxjs';
-import { isNavigationEnd } from '../utilities/is-navigation-end.utility';
 import { UrlTagCaptureService } from './services/url-tag-capture.service';
 
 @Component({
@@ -16,7 +15,11 @@ export class AppComponent {
 
   constructor() {
     inject(Router)
-      .events.pipe(filter(isNavigationEnd), take(1), takeUntilDestroyed())
+      .events.pipe(
+        filter((event: Event) => event.type === EventType.NavigationEnd),
+        take(1),
+        takeUntilDestroyed()
+      )
       .subscribe(() => {
         this.urlTagCaptureService.captureAndClearTag();
       });

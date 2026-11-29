@@ -10,6 +10,8 @@ import {
   type MotionValue
 } from 'motion';
 import { CSS_VALUE_SEPARATOR } from '../../declarations/constants/css-value-separator';
+import { EASE_OUT_CUBIC } from '../../declarations/constants/ease-out-cubic';
+import { ZERO_LENGTH } from '../../declarations/constants/zero-length';
 import { DocumentElementClass } from '../../declarations/enums/document-element-class.enum';
 import { EventName } from '../../declarations/enums/event-name.enum';
 import { Opacity } from '../../declarations/enums/opacity.enum';
@@ -18,6 +20,7 @@ import { type PageSlideExitPreparation } from '../../declarations/interfaces/pag
 import { getClampedValue } from '../../utilities/get-clamped-value.utility';
 import { getPageNavigationInformation } from '../../utilities/get-page-navigation-information.utility';
 import { getPageSlideDistance } from '../../utilities/get-page-slide-distance.utility';
+import { getPixelLength } from '../../utilities/get-pixel-length.utility';
 import { getReducedMotionMediaQueryList } from '../../utilities/get-reduced-motion-media-query-list.utility';
 
 const enum ViewTransitionPseudoElement {
@@ -35,10 +38,6 @@ function getViewTransitionPseudoElement({ pseudoElement, name }: GetViewTransiti
   return `::${pseudoElement}(${name})`;
 }
 
-function getPixelLength(length: number): string {
-  return `${length}px`;
-}
-
 function getTranslateYTransform(distance: number): string {
   return `translateY(${getPixelLength(distance)})`;
 }
@@ -46,8 +45,7 @@ function getTranslateYTransform(distance: number): string {
 const DEFAULT_SLIDE_DURATION_MILLISECONDS = 450;
 const MINIMUM_SLIDE_DURATION_MILLISECONDS = 250;
 const MAXIMUM_SLIDE_DURATION_MILLISECONDS = 600;
-const SLIDE_EASING: BezierDefinition = [0.33, 1, 0.68, 1];
-const [SLIDE_EASING_FIRST_CONTROL_POINT_X, SLIDE_EASING_FIRST_CONTROL_POINT_Y]: BezierDefinition = SLIDE_EASING;
+const [SLIDE_EASING_FIRST_CONTROL_POINT_X, SLIDE_EASING_FIRST_CONTROL_POINT_Y]: BezierDefinition = EASE_OUT_CUBIC;
 const SLIDE_EASING_INITIAL_SLOPE = SLIDE_EASING_FIRST_CONTROL_POINT_Y / SLIDE_EASING_FIRST_CONTROL_POINT_X;
 const DRIVEN_TIMELINE_DURATION_MILLISECONDS = 1000;
 const LINEAR_EASING_CURVE = 'linear';
@@ -84,8 +82,7 @@ const NEW_ROOT_IMAGE = getViewTransitionPseudoElement({
   name: ROOT_VIEW_TRANSITION_NAME
 });
 const HOLDING_FILL_MODE: FillMode = 'both';
-const NO_TRANSLATE_AXIS = getPixelLength(NO_SLIDE_SHIFT);
-const NO_TRANSLATE_AXES: readonly string[] = [NO_TRANSLATE_AXIS, NO_TRANSLATE_AXIS, NO_TRANSLATE_AXIS];
+const NO_TRANSLATE_AXES: readonly string[] = [ZERO_LENGTH, ZERO_LENGTH, ZERO_LENGTH];
 const TRANSLATE_AXIS_PATTERN = /(?:[^\s()]+|\((?:[^()]|\([^()]*\))*\))+/g;
 const VIEW_TRANSITION_NAME_PROPERTY = 'view-transition-name';
 const EXIT_VIEW_TRANSITION_NAME_PREFIX = 'page-slide-exit-';
@@ -451,8 +448,8 @@ export class PageSlideService {
                 documentElement.animate(
                   {
                     translate: [
-                      [NO_TRANSLATE_AXIS, getPixelLength(NO_SLIDE_SHIFT)].join(CSS_VALUE_SEPARATOR),
-                      [NO_TRANSLATE_AXIS, getPixelLength(-slideDistance)].join(CSS_VALUE_SEPARATOR)
+                      [ZERO_LENGTH, ZERO_LENGTH].join(CSS_VALUE_SEPARATOR),
+                      [ZERO_LENGTH, getPixelLength(-slideDistance)].join(CSS_VALUE_SEPARATOR)
                     ]
                   },
                   {
@@ -567,7 +564,7 @@ export class PageSlideService {
     this.progressAnimation.set(
       animate(drivenSlide.progress, FULL_PROGRESS, {
         duration: millisecondsToSeconds(durationMilliseconds),
-        ease: SLIDE_EASING,
+        ease: EASE_OUT_CUBIC,
         onComplete: () => {
           this.completeSlide();
         }

@@ -1,9 +1,11 @@
 import { DestroyRef, Service, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, EventType, Router, type Event } from '@angular/router';
+import { type } from 'arktype';
 import { filter } from 'rxjs';
 import { PAGE_START_SCROLL_POSITION } from '../../declarations/constants/page-start-scroll-position';
 import { BackgroundMotion } from '../../declarations/enums/background-motion.enum';
+import { EventName } from '../../declarations/enums/event-name.enum';
 import { PageDirection } from '../../declarations/enums/page-direction.enum';
 import { PageEdge } from '../../declarations/enums/page-edge.enum';
 import { RouteDataKey } from '../../declarations/enums/route-data-key.enum';
@@ -14,8 +16,6 @@ import { getPageSlideDistance } from '../../utilities/get-page-slide-distance.ut
 import { getScrollMeasurement } from '../../utilities/get-scroll-measurement.utility';
 import { getScrollingElement } from '../../utilities/get-scrolling-element.utility';
 import { isAtPageEnd } from '../../utilities/is-at-page-end.utility';
-import { isBackgroundMotion } from '../../utilities/is-background-motion.utility';
-import { isNavigationEnd } from '../../utilities/is-navigation-end.utility';
 
 const MINIMUM_PROGRESS = 0;
 const MAXIMUM_PROGRESS = 1;
@@ -23,6 +23,8 @@ const FLOOR_TILT = 1;
 const FULL_AUTO_MOVEMENT_SPEED_FACTOR = 1;
 const NO_CONTENT_SCROLL_DISTANCE = 0;
 const NO_PAGE_SLIDE_DISTANCE = 0;
+
+const validateBackgroundMotion = type.valueOf(BackgroundMotion);
 
 @Service({ autoProvided: false })
 export class ScrollStateService {
@@ -100,27 +102,32 @@ export class ScrollStateService {
   );
 
   constructor() {
-    this.router.events.pipe(filter(isNavigationEnd), takeUntilDestroyed()).subscribe(() => {
-      const navigationInformation = getPageNavigationInformation(this.router.currentNavigation()?.extras.info);
-      const measurement = this.measurement();
+    this.router.events
+      .pipe(
+        filter((event: Event) => event.type === EventType.NavigationEnd),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
+        const navigationInformation = getPageNavigationInformation(this.router.currentNavigation()?.extras.info);
+        const measurement = this.measurement();
 
-      this.landingContentScrollDistance.set(
-        (measurement === null ? NO_CONTENT_SCROLL_DISTANCE : this.contentScrollDistanceAfterAlignment()) +
-          (navigationInformation === null
-            ? NO_PAGE_SLIDE_DISTANCE
-            : getPageSlideDistance(navigationInformation.direction))
-      );
-      this.backgroundMotion.set(this.getPageBackgroundMotion());
-      this.navigationDirection.set(navigationInformation?.direction ?? null);
-      if (measurement === null) {
-        return;
-      }
+        this.landingContentScrollDistance.set(
+          (measurement === null ? NO_CONTENT_SCROLL_DISTANCE : this.contentScrollDistanceAfterAlignment()) +
+            (navigationInformation === null
+              ? NO_PAGE_SLIDE_DISTANCE
+              : getPageSlideDistance(navigationInformation.direction))
+        );
+        this.backgroundMotion.set(this.getPageBackgroundMotion());
+        this.navigationDirection.set(navigationInformation?.direction ?? null);
+        if (measurement === null) {
+          return;
+        }
 
-      this.measurement.set({
-        scrollPosition: this.landingScrollPosition(),
-        maximumScrollPosition: measurement.maximumScrollPosition
+        this.measurement.set({
+          scrollPosition: this.landingScrollPosition(),
+          maximumScrollPosition: measurement.maximumScrollPosition
+        });
       });
-    });
   }
 
   public observe(): void {
@@ -136,14 +143,14 @@ export class ScrollStateService {
       signal: abortController.signal
     };
     window.addEventListener(
-      'scroll',
+      EventName.Scroll,
       () => {
         this.measure();
       },
       listenerOptions
     );
     window.addEventListener(
-      'resize',
+      EventName.Resize,
       () => {
         this.measure();
       },
@@ -174,12 +181,7 @@ export class ScrollStateService {
 
   private getPageBackgroundMotion(): BackgroundMotion {
     const backgroundMotion: unknown = this.activatedRoute.snapshot.firstChild?.data[RouteDataKey.BackgroundMotion];
-    if (!isBackgroundMotion(backgroundMotion)) {
-      throw new Error(
-        `Expected the active home page route to declare its background motion, but got [${String(backgroundMotion)}]`
-      );
-    }
 
-    return backgroundMotion;
+    return validateBackgroundMotion.assert(backgroundMotion);
   }
 }

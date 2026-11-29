@@ -3,6 +3,8 @@ import { PLATFORM_ID, Service, inject, isDevMode } from '@angular/core';
 import type { PostHog } from 'posthog-js';
 import type * as PosthogModule from 'posthog-js';
 
+const POSTHOG_DEFAULTS_VERSION = '2026-08-30';
+
 @Service()
 export class PosthogClientService {
   private readonly platformIdentifier: object = inject(PLATFORM_ID);
@@ -37,7 +39,7 @@ export class PosthogClientService {
       posthog.init(projectToken, {
         api_host: apiHost,
         ui_host: uiHost,
-        defaults: '2026-08-30'
+        defaults: POSTHOG_DEFAULTS_VERSION
       })
     );
   }

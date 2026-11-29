@@ -2,10 +2,17 @@ export const enum EventName {
   Change = 'change',
   Wheel = 'wheel',
   Scroll = 'scroll',
+  Resize = 'resize',
   TouchStart = 'touchstart',
   TouchMove = 'touchmove',
   TouchEnd = 'touchend',
   TouchCancel = 'touchcancel',
   PointerDown = 'pointerdown',
-  KeyDown = 'keydown'
+  PointerMove = 'pointermove',
+  PointerOut = 'pointerout',
+  PointerUp = 'pointerup',
+  PointerCancel = 'pointercancel',
+  KeyDown = 'keydown',
+  Blur = 'blur',
+  SelectionChange = 'selectionchange'
 }

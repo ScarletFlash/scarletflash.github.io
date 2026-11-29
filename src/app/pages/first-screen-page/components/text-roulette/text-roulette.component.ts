@@ -1,6 +1,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import {
   Component,
+  DOCUMENT,
   DestroyRef,
   HostAttributeToken,
   PLATFORM_ID,
@@ -12,20 +13,17 @@ import {
   input,
   signal,
   viewChild,
-  type ElementRef,
-  type Signal
+  type ElementRef
 } from '@angular/core';
 import { debounce } from '@tanstack/pacer';
+import { EventName } from '../../../../../declarations/enums/event-name.enum';
 import { TextRouletteAnimatedItemComponent } from '../text-roulette-animated-item/text-roulette-animated-item.component';
 
 const SELECTION_DEBOUNCE_TIME_MILLISECONDS = 100;
+const SWAP_FREQUENCY_ATTRIBUTE_NAME = 'swap-frequency';
+const EMPTY_TEXT = '';
 
-interface GetValueByIndexParams {
-  source: Signal<string[]>;
-  rawIndex: number;
-}
-
-interface GetSanitizedIndexParams {
+interface GetSanitizedIndexParameters {
   sourceLength: number;
   rawIndex: number;
 }
@@ -50,12 +48,15 @@ export class TextRouletteComponent {
 
   private readonly currentValueIndex = signal(0);
 
-  public readonly nextValue = computed(() =>
-    TextRouletteComponent.getValueByIndex({
-      source: this.values,
+  public readonly nextValue = computed(() => {
+    const values = this.values();
+    const index = TextRouletteComponent.getSanitizedIndex({
+      sourceLength: values.length,
       rawIndex: this.currentValueIndex()
-    })
-  );
+    });
+
+    return values.at(index) ?? EMPTY_TEXT;
+  });
 
   private readonly dynamicValuesContainer = viewChild.required<ElementRef<HTMLElement>>('dynamicValuesContainer');
 
@@ -65,10 +66,12 @@ export class TextRouletteComponent {
 
   private readonly renderer = inject(Renderer2);
 
+  private readonly document = inject(DOCUMENT);
+
   private readonly debouncedSelectionEventHandler = debounce(
     () => {
       const currentSelection = window.getSelection();
-      if (currentSelection === null || currentSelection.toString() === '') {
+      if (currentSelection === null || currentSelection.toString() === EMPTY_TEXT) {
         this.isSelectionTarget.set(false);
         return;
       }
@@ -85,11 +88,13 @@ export class TextRouletteComponent {
   );
 
   constructor() {
-    const rawSwapFrequencyMilliseconds = inject(new HostAttributeToken('swap-frequency'));
+    const rawSwapFrequencyMilliseconds = inject(new HostAttributeToken(SWAP_FREQUENCY_ATTRIBUTE_NAME));
 
     const swapFrequencyMilliseconds = Number(rawSwapFrequencyMilliseconds);
     if (!Number.isInteger(swapFrequencyMilliseconds) || swapFrequencyMilliseconds <= 0) {
-      throw new Error(`Expected swap-frequency to be a positive integer, but got [${rawSwapFrequencyMilliseconds}]`);
+      throw new Error(
+        `Expected ${SWAP_FREQUENCY_ATTRIBUTE_NAME} to be a positive integer, but got [${rawSwapFrequencyMilliseconds}]`
+      );
     }
 
     const platformIdentifier: object = inject(PLATFORM_ID);
@@ -104,8 +109,8 @@ export class TextRouletteComponent {
       isInitialized.set(true);
 
       const unlistenFromSelectionChanges = this.renderer.listen(
-        'document',
-        'selectionchange',
+        this.document,
+        EventName.SelectionChange,
         this.debouncedSelectionEventHandler
       );
 
@@ -116,7 +121,12 @@ export class TextRouletteComponent {
 
       destroyRef.onDestroy(() => {
         unlistenFromSelectionChanges();
-        this.cleanUpIntervals();
+        if (Number.isNaN(this.valueUpdateIntervalId)) {
+          return;
+        }
+
+        window.clearInterval(this.valueUpdateIntervalId);
+        this.valueUpdateIntervalId = NaN;
       });
     });
   }
@@ -145,24 +155,7 @@ export class TextRouletteComponent {
     ]);
   }
 
-  private cleanUpIntervals(): void {
-    if (!Number.isNaN(this.valueUpdateIntervalId)) {
-      window.clearInterval(this.valueUpdateIntervalId);
-      this.valueUpdateIntervalId = NaN;
-    }
-  }
-
-  private static getValueByIndex({ source, rawIndex }: GetValueByIndexParams): string {
-    const values = source();
-    const index = TextRouletteComponent.getSanitizedIndex({
-      sourceLength: values.length,
-      rawIndex
-    });
-
-    return values.at(index) ?? '';
-  }
-
-  private static getSanitizedIndex({ sourceLength, rawIndex }: GetSanitizedIndexParams): number {
+  private static getSanitizedIndex({ sourceLength, rawIndex }: GetSanitizedIndexParameters): number {
     if (!Number.isInteger(rawIndex) || !Number.isInteger(sourceLength)) {
       throw new Error(
         `Expected rawIndex and sourceLength to be integers, but got rawIndex: [${rawIndex}] and sourceLength: [${sourceLength}]`

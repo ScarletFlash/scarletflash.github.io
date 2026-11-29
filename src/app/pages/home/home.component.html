@@ -1,7 +1,19 @@
 <section
   #root
   class="select-none"
-  [class]="revealPhaseClasses()"
+  [class]="{
+    'opacity-100': !isContentHidden(),
+    visible: !isContentHidden(),
+    'transition-[opacity,visibility]': !isContentHidden(),
+    'duration-500': !isContentHidden(),
+    'motion-reduce:duration-0': !isContentHidden(),
+    'delay-5000': isRevealDelayed(),
+    'starting:opacity-0': isRevealDelayed(),
+    'starting:invisible': isRevealDelayed(),
+    'opacity-0': isContentHidden(),
+    invisible: isContentHidden(),
+    'transition-none': isContentHidden()
+  }"
 >
   @defer (on idle) {
     <app-background

@@ -15,21 +15,18 @@ import {
   type ElementRef
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterOutlet, type Event, type Route } from '@angular/router';
+import { ActivatedRoute, EventType, Router, RouterOutlet, type Event, type Route } from '@angular/router';
 import { animationFrames, exhaustMap, filter, map, take } from 'rxjs';
 import { DocumentElementClass } from '../../../declarations/enums/document-element-class.enum';
 import { PageEdge } from '../../../declarations/enums/page-edge.enum';
 import { type PageNavigationInformation } from '../../../declarations/interfaces/page-navigation-information.interface';
 import { getNeighbourPageRoute } from '../../../utilities/get-neighbour-page-route.utility';
-import { isNavigationEnd } from '../../../utilities/is-navigation-end.utility';
 import { BackgroundComponent } from '../../components/background/background.component';
 import { PageEdgeGestureService } from '../../services/page-edge-gesture.service';
 import { PageSlideService } from '../../services/page-slide.service';
 import { ScrollStateService } from '../../services/scroll-state.service';
 
 const VISIBLE_VISIBILITY = 'visible';
-const REVEALED_CONTENT_CLASSES =
-  'opacity-100 visible transition-[opacity,visibility] duration-500 motion-reduce:duration-0';
 
 const enum RevealPhase {
   Fallback,
@@ -67,7 +64,7 @@ export class HomeComponent {
 
   private readonly pageRoute = toSignal(
     this.router.events.pipe(
-      filter(isNavigationEnd),
+      filter((event: Event) => event.type === EventType.NavigationEnd),
       map(() => this.getPageRoute())
     ),
     { initialValue: this.getPageRoute() }
@@ -77,19 +74,9 @@ export class HomeComponent {
     this.scrollStateService.landingEdge() === PageEdge.Start ? RevealPhase.Revealed : RevealPhase.Fallback
   );
 
-  protected readonly revealPhaseClasses = computed(() => {
-    const phase = this.revealPhase();
-    switch (phase) {
-      case RevealPhase.Fallback:
-        return `${REVEALED_CONTENT_CLASSES} delay-5000 starting:opacity-0 starting:invisible`;
-      case RevealPhase.Hidden:
-        return 'opacity-0 invisible transition-none';
-      case RevealPhase.Revealed:
-        return REVEALED_CONTENT_CLASSES;
-      default:
-        throw new Error(`Expected a known reveal phase, but got [${String(phase)}]`);
-    }
-  });
+  protected readonly isContentHidden = computed(() => this.revealPhase() === RevealPhase.Hidden);
+
+  protected readonly isRevealDelayed = computed(() => this.revealPhase() === RevealPhase.Fallback);
 
   private readonly isScrollStateSynchronized = signal(false);
 
@@ -111,7 +98,7 @@ export class HomeComponent {
 
     this.router.events
       .pipe(
-        filter((event: Event) => isNavigationEnd(event) && this.isScrollStateSynchronized()),
+        filter((event: Event) => event.type === EventType.NavigationEnd && this.isScrollStateSynchronized()),
         takeUntilDestroyed()
       )
       .subscribe(() =>

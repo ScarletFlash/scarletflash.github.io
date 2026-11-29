@@ -1,5 +1,6 @@
 import { type ErrorHandler } from '@angular/core';
 import { Debouncer } from '@tanstack/pacer';
+import { type } from 'arktype';
 import {
   cubicBezier,
   easeOut,
@@ -22,13 +23,12 @@ import {
   WebGPURenderer,
   type RenderTargetOptions
 } from 'three/webgpu';
+import { EventName } from '../../../declarations/enums/event-name.enum';
 import { PointerType } from '../../../declarations/enums/pointer-type.enum';
 import { type BackgroundPlaneState } from '../../../declarations/interfaces/background-plane-state.interface';
 import { type BackgroundWave } from '../../../declarations/interfaces/background-wave.interface';
 import { type RectSize } from '../../../declarations/types/rect-size.type';
-import { type TupleOfLength } from '../../../declarations/types/tuple-of-length.type';
 import { getReducedMotionMediaQueryList } from '../../../utilities/get-reduced-motion-media-query-list.utility';
-import { isArrayOfLength } from '../../../utilities/is-array-of-length.utility';
 import { BackgroundFillMaterial } from './background-fill.material';
 import { BackgroundGridPass } from './background-grid-pass';
 import { BackgroundPlaneNodes } from './background-plane-nodes';
@@ -39,7 +39,6 @@ import { FULL_ENERGY } from './full-energy';
 import { NO_ENERGY } from './no-energy';
 import { WAVE_SLOT_COUNT } from './wave-slot-count';
 
-const EXPECTED_RESIZE_OBSERVER_ENTRIES_COUNT = 1;
 const RESIZE_OBSERVER_ENTRIES_DEBOUNCE_TIME_MILLISECONDS = 250;
 const MAXIMUM_PIXEL_RATIO = 2;
 const ACCENT_COLOR_PROPERTY_NAME = '--accent-color';
@@ -142,16 +141,11 @@ export class BackgroundScene {
 
   private readonly waveLifetimeMilliseconds: number;
 
+  private readonly validateResizeObserverEntries = type([type.instanceOf(ResizeObserverEntry)]);
+
   private readonly resizeDebouncer = new Debouncer(
     (entries: ResizeObserverEntry[]) => {
-      if (!isArrayOfLength(entries, EXPECTED_RESIZE_OBSERVER_ENTRIES_COUNT)) {
-        throw new Error(
-          `Expected ResizeObserver to monitor only single element, but looks like it monitors [${entries.length}] elements`
-        );
-      }
-
-      const [observedEntry]: TupleOfLength<ResizeObserverEntry, typeof EXPECTED_RESIZE_OBSERVER_ENTRIES_COUNT> =
-        entries;
+      const [observedEntry] = this.validateResizeObserverEntries.assert(entries);
       this.resize(observedEntry.contentRect);
     },
     { wait: RESIZE_OBSERVER_ENTRIES_DEBOUNCE_TIME_MILLISECONDS }
@@ -302,21 +296,21 @@ export class BackgroundScene {
       signal: this.disposalController.signal
     };
     window.addEventListener(
-      'pointerdown',
+      EventName.PointerDown,
       (event: PointerEvent) => {
         this.trackMouseOrPen(event);
       },
       inputListenerOptions
     );
     window.addEventListener(
-      'pointermove',
+      EventName.PointerMove,
       (event: PointerEvent) => {
         this.trackMouseOrPen(event);
       },
       inputListenerOptions
     );
     ownerDocument.addEventListener(
-      'pointerout',
+      EventName.PointerOut,
       (event: PointerEvent) => {
         if (event.pointerType === PointerType.Touch || event.relatedTarget !== null) {
           return;
@@ -327,7 +321,7 @@ export class BackgroundScene {
       inputListenerOptions
     );
     window.addEventListener(
-      'touchstart',
+      EventName.TouchStart,
       (event: TouchEvent) => {
         const startedTouch = event.changedTouches.item(0);
         if (startedTouch === null) {
@@ -340,7 +334,7 @@ export class BackgroundScene {
       inputListenerOptions
     );
     window.addEventListener(
-      'touchmove',
+      EventName.TouchMove,
       (event: TouchEvent) => {
         const activeTouch = this.getActiveTouch(event);
         if (activeTouch === undefined) {
@@ -352,21 +346,21 @@ export class BackgroundScene {
       inputListenerOptions
     );
     window.addEventListener(
-      'touchend',
+      EventName.TouchEnd,
       (event: TouchEvent) => {
         this.releaseActiveTouch(event);
       },
       inputListenerOptions
     );
     window.addEventListener(
-      'touchcancel',
+      EventName.TouchCancel,
       (event: TouchEvent) => {
         this.releaseActiveTouch(event);
       },
       inputListenerOptions
     );
     window.addEventListener(
-      'pointerdown',
+      EventName.PointerDown,
       (event: PointerEvent) => {
         if (!event.isPrimary || event.button !== PRIMARY_BUTTON) {
           return;
@@ -377,7 +371,7 @@ export class BackgroundScene {
       inputListenerOptions
     );
     window.addEventListener(
-      'pointerup',
+      EventName.PointerUp,
       (event: PointerEvent) => {
         if (!event.isPrimary || this.pressStartTimeStamp === NO_PRESS_START_TIME_STAMP) {
           return;
@@ -409,7 +403,7 @@ export class BackgroundScene {
       inputListenerOptions
     );
     window.addEventListener(
-      'pointercancel',
+      EventName.PointerCancel,
       (event: PointerEvent) => {
         if (!event.isPrimary) {
           return;
@@ -420,7 +414,7 @@ export class BackgroundScene {
       inputListenerOptions
     );
     window.addEventListener(
-      'blur',
+      EventName.Blur,
       () => {
         this.pressStartTimeStamp = NO_PRESS_START_TIME_STAMP;
       },
@@ -438,7 +432,9 @@ export class BackgroundScene {
     this.isRendererInitialized = true;
     this.renderer.initRenderTarget(this.fillStateSourceTarget);
     this.renderer.initRenderTarget(this.fillStateDestinationTarget);
-    this.isFillStateRenderable = this.isFloatColorBufferSupported();
+    const context = this.renderer.getContext();
+    this.isFillStateRenderable =
+      !(context instanceof WebGL2RenderingContext) || context.getExtension(FLOAT_COLOR_BUFFER_EXTENSION_NAME) !== null;
     if (!this.isFillStateRenderable) {
       this.errorHandler.handleError(
         new Error(
@@ -558,15 +554,6 @@ export class BackgroundScene {
     });
   }
 
-  private isFloatColorBufferSupported(): boolean {
-    const context = this.renderer.getContext();
-    if (!(context instanceof WebGL2RenderingContext)) {
-      return true;
-    }
-
-    return context.getExtension(FLOAT_COLOR_BUFFER_EXTENSION_NAME) !== null;
-  }
-
   private resize(size: RectSize): void {
     this.applyPixelRatio();
     this.renderer.setSize(size.width, size.height);
@@ -579,7 +566,7 @@ export class BackgroundScene {
 
   private observePixelRatioChange(): void {
     window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener(
-      'change',
+      EventName.Change,
       () => {
         this.applyPixelRatio();
         this.observePixelRatioChange();
