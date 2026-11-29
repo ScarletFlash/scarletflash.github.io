@@ -1,14 +1,17 @@
-import { ErrorHandler, RendererFactory2, RendererStyleFlags2, Service, computed, inject, signal } from '@angular/core';
+import { RendererFactory2, RendererStyleFlags2, Service, computed, inject, signal } from '@angular/core';
 import { Router, type ViewTransitionInfo } from '@angular/router';
 import {
   animate,
-  cubicBezierAsString,
   millisecondsToSeconds,
+  motionValue,
+  secondsToMilliseconds,
   type AnimationPlaybackControls,
-  type AnimationPlaybackControlsWithThen,
-  type BezierDefinition
+  type BezierDefinition,
+  type MotionValue
 } from 'motion';
 import { CSS_VALUE_SEPARATOR } from '../../declarations/constants/css-value-separator';
+import { DocumentElementClass } from '../../declarations/enums/document-element-class.enum';
+import { EventName } from '../../declarations/enums/event-name.enum';
 import { Opacity } from '../../declarations/enums/opacity.enum';
 import { type PageSlideExitParticipant } from '../../declarations/interfaces/page-slide-exit-participant.interface';
 import { type PageSlideExitPreparation } from '../../declarations/interfaces/page-slide-exit-preparation.interface';
@@ -17,29 +20,76 @@ import { getPageNavigationInformation } from '../../utilities/get-page-navigatio
 import { getPageSlideDistance } from '../../utilities/get-page-slide-distance.utility';
 import { getReducedMotionMediaQueryList } from '../../utilities/get-reduced-motion-media-query-list.utility';
 
+const enum ViewTransitionPseudoElement {
+  Group = 'view-transition-group',
+  Old = 'view-transition-old',
+  New = 'view-transition-new'
+}
+
+interface GetViewTransitionPseudoElementParameters {
+  readonly pseudoElement: ViewTransitionPseudoElement;
+  readonly name: string;
+}
+
+function getViewTransitionPseudoElement({ pseudoElement, name }: GetViewTransitionPseudoElementParameters): string {
+  return `::${pseudoElement}(${name})`;
+}
+
+function getPixelLength(length: number): string {
+  return `${length}px`;
+}
+
+function getTranslateYTransform(distance: number): string {
+  return `translateY(${getPixelLength(distance)})`;
+}
+
 const DEFAULT_SLIDE_DURATION_MILLISECONDS = 450;
 const MINIMUM_SLIDE_DURATION_MILLISECONDS = 250;
 const MAXIMUM_SLIDE_DURATION_MILLISECONDS = 600;
 const SLIDE_EASING: BezierDefinition = [0.33, 1, 0.68, 1];
 const [SLIDE_EASING_FIRST_CONTROL_POINT_X, SLIDE_EASING_FIRST_CONTROL_POINT_Y]: BezierDefinition = SLIDE_EASING;
 const SLIDE_EASING_INITIAL_SLOPE = SLIDE_EASING_FIRST_CONTROL_POINT_Y / SLIDE_EASING_FIRST_CONTROL_POINT_X;
+const DRIVEN_TIMELINE_DURATION_MILLISECONDS = 1000;
+const LINEAR_EASING_CURVE = 'linear';
+const GESTURE_SPRING_DURATION_SECONDS = 0.12;
+const NO_SPRING_ELASTICITY = 0;
+const RELEASE_IDLE_MILLISECONDS = 120;
+const NO_PROGRESS = 0;
+const FULL_PROGRESS = 1;
 const NO_VELOCITY = 0;
 const NO_GRID_SLIDE_OFFSET = 0;
 const NO_SLIDE_SHIFT = 0;
-const NO_VIEW_TRANSITION_NAME = 'none';
+const NONE_KEYWORD = 'none';
 const RUNNING_PLAY_STATE: AnimationPlayState = 'running';
 const PAGE_CONTENT_VIEW_TRANSITION_NAME = 'home-page';
-const PAGE_CONTENT_GROUP = `::view-transition-group(${PAGE_CONTENT_VIEW_TRANSITION_NAME})`;
-const OLD_PAGE_CONTENT_IMAGE = `::view-transition-old(${PAGE_CONTENT_VIEW_TRANSITION_NAME})`;
-const NEW_PAGE_CONTENT_IMAGE = `::view-transition-new(${PAGE_CONTENT_VIEW_TRANSITION_NAME})`;
-const OLD_ROOT_IMAGE = '::view-transition-old(root)';
-const NEW_ROOT_IMAGE = '::view-transition-new(root)';
+const ROOT_VIEW_TRANSITION_NAME = 'root';
+const PAGE_CONTENT_GROUP = getViewTransitionPseudoElement({
+  pseudoElement: ViewTransitionPseudoElement.Group,
+  name: PAGE_CONTENT_VIEW_TRANSITION_NAME
+});
+const OLD_PAGE_CONTENT_IMAGE = getViewTransitionPseudoElement({
+  pseudoElement: ViewTransitionPseudoElement.Old,
+  name: PAGE_CONTENT_VIEW_TRANSITION_NAME
+});
+const NEW_PAGE_CONTENT_IMAGE = getViewTransitionPseudoElement({
+  pseudoElement: ViewTransitionPseudoElement.New,
+  name: PAGE_CONTENT_VIEW_TRANSITION_NAME
+});
+const OLD_ROOT_IMAGE = getViewTransitionPseudoElement({
+  pseudoElement: ViewTransitionPseudoElement.Old,
+  name: ROOT_VIEW_TRANSITION_NAME
+});
+const NEW_ROOT_IMAGE = getViewTransitionPseudoElement({
+  pseudoElement: ViewTransitionPseudoElement.New,
+  name: ROOT_VIEW_TRANSITION_NAME
+});
 const HOLDING_FILL_MODE: FillMode = 'both';
-const NO_TRANSLATE = 'none';
-const NO_TRANSLATE_AXES: readonly string[] = ['0px', '0px', '0px'];
+const NO_TRANSLATE_AXIS = getPixelLength(NO_SLIDE_SHIFT);
+const NO_TRANSLATE_AXES: readonly string[] = [NO_TRANSLATE_AXIS, NO_TRANSLATE_AXIS, NO_TRANSLATE_AXIS];
 const TRANSLATE_AXIS_PATTERN = /(?:[^\s()]+|\((?:[^()]|\([^()]*\))*\))+/g;
 const VIEW_TRANSITION_NAME_PROPERTY = 'view-transition-name';
 const EXIT_VIEW_TRANSITION_NAME_PREFIX = 'page-slide-exit-';
+const VIEW_TRANSITION_PSEUDO_ELEMENT_PREFIX = '::view-transition';
 
 interface CapturedAnimation {
   readonly animation: Animation;
@@ -60,11 +110,22 @@ interface ContinuedAnimation {
   readonly currentTime: number;
 }
 
+interface DrivenSlide {
+  readonly transition: ViewTransition;
+  readonly slideDistance: number;
+  readonly progress: MotionValue<number>;
+  readonly initialVelocityPixelsPerMillisecond: number;
+}
+
+interface SlideAnimations {
+  readonly drivenAnimations: readonly Animation[];
+  readonly continuedAnimations: readonly Animation[];
+  readonly exitAnimations: readonly AnimationPlaybackControls[];
+}
+
 @Service()
 export class PageSlideService {
   private readonly router = inject(Router);
-
-  private readonly errorHandler = inject(ErrorHandler);
 
   private readonly runningTransition = signal<ViewTransition | null>(null);
 
@@ -78,6 +139,24 @@ export class PageSlideService {
 
   private readonly exitParticipants = new Set<PageSlideExitParticipant>();
 
+  private readonly drivenSlide = signal<DrivenSlide | null>(null);
+
+  private readonly slideAnimations = signal<SlideAnimations | null>(null);
+
+  private readonly targetProgress = signal(NO_PROGRESS);
+
+  private readonly progressAnimation = signal<AnimationPlaybackControls | null>(null);
+
+  private readonly isSlideReleased = signal(false);
+
+  private readonly isSlideCompleted = signal(false);
+
+  private readonly isSlideFinishing = signal(false);
+
+  private readonly releaseIdleTimeoutIdentifier = signal<number | null>(null);
+
+  private readonly pageContentElement = signal<Element | null>(null);
+
   private exitNameCount = 0;
 
   public addExitParticipant(participant: PageSlideExitParticipant): void {
@@ -88,12 +167,96 @@ export class PageSlideService {
     this.exitParticipants.delete(participant);
   }
 
+  public setPageContentElement(element: Element | null): void {
+    this.pageContentElement.set(element);
+  }
+
+  public drive(deltaPixels: number): void {
+    const drivenSlide = this.drivenSlide();
+    if (drivenSlide === null || this.isSlideFinishing()) {
+      return;
+    }
+
+    const progressDelta = deltaPixels / drivenSlide.slideDistance;
+    if (progressDelta <= NO_PROGRESS) {
+      return;
+    }
+
+    const baseProgress = this.isSlideReleased() ? drivenSlide.progress.get() : this.targetProgress();
+    const targetProgress = Math.min(baseProgress + progressDelta, FULL_PROGRESS);
+    this.isSlideReleased.set(false);
+    this.targetProgress.set(targetProgress);
+    this.restartReleaseIdleTimeout();
+
+    if (targetProgress === FULL_PROGRESS) {
+      this.isSlideFinishing.set(true);
+      this.clearReleaseIdleTimeout();
+      const slideLength = Math.abs(drivenSlide.slideDistance);
+      const remainingDistance = (FULL_PROGRESS - drivenSlide.progress.get()) * slideLength;
+      const velocityPixelsPerMillisecond = this.getProgressVelocityPixelsPerMillisecond(drivenSlide);
+      const durationMilliseconds =
+        velocityPixelsPerMillisecond > NO_VELOCITY
+          ? Math.min(remainingDistance / velocityPixelsPerMillisecond, MAXIMUM_SLIDE_DURATION_MILLISECONDS)
+          : DEFAULT_SLIDE_DURATION_MILLISECONDS;
+
+      this.progressAnimation()?.stop();
+      this.progressAnimation.set(
+        animate(drivenSlide.progress, FULL_PROGRESS, {
+          duration: millisecondsToSeconds(durationMilliseconds),
+          ease: LINEAR_EASING_CURVE,
+          onComplete: () => {
+            this.completeSlide();
+          }
+        })
+      );
+      return;
+    }
+
+    this.progressAnimation()?.stop();
+    this.progressAnimation.set(
+      animate(drivenSlide.progress, targetProgress, {
+        type: 'spring',
+        visualDuration: GESTURE_SPRING_DURATION_SECONDS,
+        bounce: NO_SPRING_ELASTICITY,
+        velocity: secondsToMilliseconds(
+          this.getProgressVelocityPixelsPerMillisecond(drivenSlide) / Math.abs(drivenSlide.slideDistance)
+        )
+      })
+    );
+  }
+
+  public release(): void {
+    if (this.drivenSlide() === null || this.isSlideReleased() || this.isSlideFinishing()) {
+      return;
+    }
+
+    this.clearReleaseIdleTimeout();
+    this.isSlideReleased.set(true);
+    if (this.slideAnimations() === null) {
+      return;
+    }
+
+    this.settleReleasedSlide();
+  }
+
   public slide({ transition }: ViewTransitionInfo): void {
     const navigationInformation = getPageNavigationInformation(this.router.currentNavigation()?.extras.info);
     if (navigationInformation === null || getReducedMotionMediaQueryList().matches) {
       transition.skipTransition();
       return;
     }
+
+    const pageContentElement = this.pageContentElement();
+    if (pageContentElement === null) {
+      throw new Error('Expected the home page to set its page content element before a page slide');
+    }
+
+    this.renderer.setStyle(
+      pageContentElement,
+      VIEW_TRANSITION_NAME_PROPERTY,
+      PAGE_CONTENT_VIEW_TRANSITION_NAME,
+      RendererStyleFlags2.DashCase
+    );
 
     const captureTimeStamp = performance.now();
     const capturedScrollPosition = window.scrollY;
@@ -112,7 +275,7 @@ export class PageSlideService {
         }
 
         const targetStyle = getComputedStyle(effect.target);
-        if (targetStyle.viewTransitionName === NO_VIEW_TRANSITION_NAME) {
+        if (targetStyle.viewTransitionName === NONE_KEYWORD) {
           return [];
         }
 
@@ -126,7 +289,10 @@ export class PageSlideService {
         const capturedTranslateAxes = PageSlideService.getTranslateAxes(targetStyle.translate);
 
         return {
-          oldImage: `::view-transition-old(${targetStyle.viewTransitionName})`,
+          oldImage: getViewTransitionPseudoElement({
+            pseudoElement: ViewTransitionPseudoElement.Old,
+            name: targetStyle.viewTransitionName
+          }),
           keyframes: effect.getKeyframes().map((keyframe: ComputedKeyframe): Keyframe => {
             if (typeof keyframe['translate'] !== 'string') {
               return keyframe;
@@ -169,35 +335,65 @@ export class PageSlideService {
         this.unnameExitElements(namedExits);
       }
     );
-    const slideDistance = getPageSlideDistance(navigationInformation.direction);
-    const velocityPixelsPerMillisecond = navigationInformation.velocityPixelsPerMillisecond ?? NO_VELOCITY;
-    const slideDurationMilliseconds =
-      velocityPixelsPerMillisecond > NO_VELOCITY
-        ? getClampedValue({
-            value: (SLIDE_EASING_INITIAL_SLOPE * Math.abs(slideDistance)) / velocityPixelsPerMillisecond,
-            minimum: MINIMUM_SLIDE_DURATION_MILLISECONDS,
-            maximum: MAXIMUM_SLIDE_DURATION_MILLISECONDS
-          })
-        : DEFAULT_SLIDE_DURATION_MILLISECONDS;
-    const slideTiming: KeyframeAnimationOptions = {
-      duration: slideDurationMilliseconds,
-      easing: cubicBezierAsString(SLIDE_EASING),
-      fill: HOLDING_FILL_MODE
-    };
 
+    const slideDistance = getPageSlideDistance(navigationInformation.direction);
+    const drivenSlide: DrivenSlide = {
+      transition,
+      slideDistance,
+      progress: motionValue(NO_PROGRESS),
+      initialVelocityPixelsPerMillisecond: navigationInformation.velocityPixelsPerMillisecond ?? NO_VELOCITY
+    };
+    this.progressAnimation()?.stop();
+    this.clearReleaseIdleTimeout();
+    this.drivenSlide.set(drivenSlide);
+    this.slideAnimations.set(null);
+    this.targetProgress.set(NO_PROGRESS);
+    this.progressAnimation.set(null);
+    this.isSlideCompleted.set(false);
+    this.isSlideFinishing.set(false);
     this.runningTransition.set(transition);
-    transition.finished.then(
-      () => {
-        this.finishSliding();
-      },
-      () => {
-        this.finishSliding();
+    this.renderer.addClass(document.documentElement, DocumentElementClass.ScrollLock);
+    this.writableGridSlideOffset.set(slideDistance);
+    drivenSlide.progress.on(EventName.Change, (progress: number) => {
+      if (this.drivenSlide() !== drivenSlide) {
+        return;
       }
-    );
+
+      this.applyProgress(progress);
+    });
+    this.isSlideReleased.set(!navigationInformation.isGestureDriven);
+    if (navigationInformation.isGestureDriven) {
+      this.restartReleaseIdleTimeout();
+    }
+
+    const finish = (): void => {
+      drivenSlide.progress.destroy();
+      const ownAnimations = this.drivenSlide() === drivenSlide ? this.slideAnimations() : null;
+      if (ownAnimations !== null) {
+        ownAnimations.drivenAnimations.concat(ownAnimations.continuedAnimations).forEach((animation: Animation) => {
+          animation.cancel();
+        });
+        ownAnimations.exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
+          exitAnimation.cancel();
+        });
+      }
+
+      this.finishSliding(transition);
+    };
+    transition.finished.then(finish, finish);
     transition.ready.then(
       () => {
+        if (this.drivenSlide() !== drivenSlide) {
+          return;
+        }
+
         const documentElement = document.documentElement;
         const scrollShiftSinceCapture = window.scrollY - capturedScrollPosition;
+        const drivenAnimationOptions: KeyframeAnimationOptions = {
+          duration: DRIVEN_TIMELINE_DURATION_MILLISECONDS,
+          easing: LINEAR_EASING_CURVE,
+          fill: HOLDING_FILL_MODE
+        };
 
         document
           .getAnimations()
@@ -209,45 +405,33 @@ export class PageSlideService {
             animation.cancel();
           });
 
-        const slideAnimations: readonly Animation[] = [
+        const drivenAnimations: readonly Animation[] = [
           documentElement.animate(
             {
               transform: [
-                `translateY(${scrollShiftSinceCapture}px)`,
-                `translateY(${scrollShiftSinceCapture - slideDistance}px)`
+                getTranslateYTransform(scrollShiftSinceCapture),
+                getTranslateYTransform(scrollShiftSinceCapture - slideDistance)
               ],
               opacity: [Opacity.Visible, Opacity.Visible]
             },
-            { ...slideTiming, pseudoElement: OLD_PAGE_CONTENT_IMAGE }
+            { ...drivenAnimationOptions, pseudoElement: OLD_PAGE_CONTENT_IMAGE }
           ),
           documentElement.animate(
             {
-              transform: [`translateY(${slideDistance}px)`, `translateY(${NO_SLIDE_SHIFT}px)`],
+              transform: [getTranslateYTransform(slideDistance), getTranslateYTransform(NO_SLIDE_SHIFT)],
               opacity: [Opacity.Visible, Opacity.Visible]
             },
-            { ...slideTiming, pseudoElement: NEW_PAGE_CONTENT_IMAGE }
+            { ...drivenAnimationOptions, pseudoElement: NEW_PAGE_CONTENT_IMAGE }
           ),
           documentElement.animate(
             { opacity: [Opacity.Hidden, Opacity.Hidden] },
-            { ...slideTiming, pseudoElement: OLD_ROOT_IMAGE }
+            { ...drivenAnimationOptions, pseudoElement: OLD_ROOT_IMAGE }
           ),
           documentElement.animate(
             { opacity: [Opacity.Visible, Opacity.Visible] },
-            { ...slideTiming, pseudoElement: NEW_ROOT_IMAGE }
+            { ...drivenAnimationOptions, pseudoElement: NEW_ROOT_IMAGE }
           )
         ]
-          .concat(
-            continuedAnimations.map(({ oldImage, keyframes, timing, currentTime }: ContinuedAnimation): Animation => {
-              const continuedAnimation = documentElement.animate(keyframes, {
-                ...timing,
-                fill: HOLDING_FILL_MODE,
-                pseudoElement: oldImage
-              });
-              continuedAnimation.currentTime = currentTime + performance.now() - captureTimeStamp;
-
-              return continuedAnimation;
-            })
-          )
           .concat(
             Array.from(
               new Set<string>(
@@ -256,7 +440,7 @@ export class PageSlideService {
               (oldImage: string) =>
                 documentElement.animate(
                   { opacity: [Opacity.Visible, Opacity.Visible] },
-                  { ...slideTiming, pseudoElement: oldImage }
+                  { ...drivenAnimationOptions, pseudoElement: oldImage }
                 )
             )
           )
@@ -266,45 +450,172 @@ export class PageSlideService {
               .map((name: string) =>
                 documentElement.animate(
                   {
-                    translate: [`0px ${NO_SLIDE_SHIFT}px`, `0px ${-slideDistance}px`]
+                    translate: [
+                      [NO_TRANSLATE_AXIS, getPixelLength(NO_SLIDE_SHIFT)].join(CSS_VALUE_SEPARATOR),
+                      [NO_TRANSLATE_AXIS, getPixelLength(-slideDistance)].join(CSS_VALUE_SEPARATOR)
+                    ]
                   },
-                  { ...slideTiming, pseudoElement: `::view-transition-group(${name})` }
+                  {
+                    ...drivenAnimationOptions,
+                    pseudoElement: getViewTransitionPseudoElement({
+                      pseudoElement: ViewTransitionPseudoElement.Group,
+                      name
+                    })
+                  }
                 )
               )
           );
+        drivenAnimations.forEach((drivenAnimation: Animation) => {
+          drivenAnimation.pause();
+        });
         const exitAnimations = namedExits.flatMap(({ preparation, names }: NamedExit) =>
           preparation.play({
-            oldImages: names.map((name: string) => `::view-transition-old(${name})`),
-            durationMilliseconds: slideDurationMilliseconds
+            oldImages: names.map((name: string) =>
+              getViewTransitionPseudoElement({ pseudoElement: ViewTransitionPseudoElement.Old, name })
+            ),
+            durationMilliseconds: DEFAULT_SLIDE_DURATION_MILLISECONDS
           })
         );
-        this.writableGridSlideOffset.set(slideDistance);
-        const gridSlideAnimation: AnimationPlaybackControlsWithThen = animate(slideDistance, NO_GRID_SLIDE_OFFSET, {
-          duration: millisecondsToSeconds(slideDurationMilliseconds),
-          ease: SLIDE_EASING,
-          onUpdate: (gridSlideOffset: number) => {
-            this.writableGridSlideOffset.set(gridSlideOffset);
-          }
+        exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
+          exitAnimation.pause();
         });
+        this.slideAnimations.set({
+          drivenAnimations,
+          continuedAnimations: continuedAnimations.map(
+            ({ oldImage, keyframes, timing, currentTime }: ContinuedAnimation): Animation => {
+              const continuedAnimation = documentElement.animate(keyframes, {
+                ...timing,
+                fill: HOLDING_FILL_MODE,
+                pseudoElement: oldImage
+              });
+              continuedAnimation.currentTime = currentTime + performance.now() - captureTimeStamp;
 
-        transition.finished
-          .then(() => {
-            slideAnimations.forEach((slideAnimation: Animation) => {
-              slideAnimation.cancel();
-            });
-            exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
-              exitAnimation.cancel();
-            });
-            gridSlideAnimation.complete();
-          })
-          .catch((error: unknown) => {
-            this.errorHandler.handleError(error);
-          });
+              return continuedAnimation;
+            }
+          ),
+          exitAnimations
+        });
+        this.applyProgress(drivenSlide.progress.get());
+
+        if (this.isSlideCompleted()) {
+          this.completeSlide();
+          return;
+        }
+
+        if (!this.isSlideReleased()) {
+          return;
+        }
+
+        this.settleReleasedSlide();
       },
       () => {
-        this.finishSliding();
+        this.finishSliding(transition);
       }
     );
+  }
+
+  private getProgressVelocityPixelsPerMillisecond(drivenSlide: DrivenSlide): number {
+    const progressVelocityPixelsPerMillisecond = millisecondsToSeconds(
+      Math.abs(drivenSlide.progress.getVelocity()) * Math.abs(drivenSlide.slideDistance)
+    );
+
+    return progressVelocityPixelsPerMillisecond > NO_VELOCITY
+      ? progressVelocityPixelsPerMillisecond
+      : drivenSlide.initialVelocityPixelsPerMillisecond;
+  }
+
+  private applyProgress(unclampedProgress: number): void {
+    const progress = getClampedValue({ value: unclampedProgress, minimum: NO_PROGRESS, maximum: FULL_PROGRESS });
+    const drivenSlide = this.drivenSlide();
+    const slideAnimations = this.slideAnimations();
+    if (drivenSlide === null) {
+      return;
+    }
+
+    this.writableGridSlideOffset.set(drivenSlide.slideDistance * (FULL_PROGRESS - progress));
+    if (slideAnimations === null) {
+      return;
+    }
+
+    slideAnimations.drivenAnimations.forEach((drivenAnimation: Animation) => {
+      drivenAnimation.currentTime = progress * DRIVEN_TIMELINE_DURATION_MILLISECONDS;
+    });
+    slideAnimations.exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
+      exitAnimation.time = progress * millisecondsToSeconds(DEFAULT_SLIDE_DURATION_MILLISECONDS);
+    });
+  }
+
+  private settleReleasedSlide(): void {
+    const drivenSlide = this.drivenSlide();
+    if (drivenSlide === null) {
+      return;
+    }
+
+    const slideLength = Math.abs(drivenSlide.slideDistance);
+    const remainingDistance = Math.abs(FULL_PROGRESS - drivenSlide.progress.get()) * slideLength;
+    const velocityPixelsPerMillisecond = this.getProgressVelocityPixelsPerMillisecond(drivenSlide);
+    const durationMilliseconds =
+      velocityPixelsPerMillisecond > NO_VELOCITY
+        ? getClampedValue({
+            value: (SLIDE_EASING_INITIAL_SLOPE * remainingDistance) / velocityPixelsPerMillisecond,
+            minimum: MINIMUM_SLIDE_DURATION_MILLISECONDS,
+            maximum: MAXIMUM_SLIDE_DURATION_MILLISECONDS
+          })
+        : DEFAULT_SLIDE_DURATION_MILLISECONDS;
+
+    this.progressAnimation()?.stop();
+    this.progressAnimation.set(
+      animate(drivenSlide.progress, FULL_PROGRESS, {
+        duration: millisecondsToSeconds(durationMilliseconds),
+        ease: SLIDE_EASING,
+        onComplete: () => {
+          this.completeSlide();
+        }
+      })
+    );
+  }
+
+  private completeSlide(): void {
+    this.clearReleaseIdleTimeout();
+    this.isSlideCompleted.set(true);
+    const slideAnimations = this.slideAnimations();
+    if (slideAnimations === null) {
+      return;
+    }
+
+    slideAnimations.exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
+      exitAnimation.complete();
+    });
+    document
+      .getAnimations()
+      .filter(
+        (animation: Animation) =>
+          animation.effect instanceof KeyframeEffect &&
+          animation.effect.pseudoElement?.startsWith(VIEW_TRANSITION_PSEUDO_ELEMENT_PREFIX) === true
+      )
+      .forEach((animation: Animation) => {
+        animation.finish();
+      });
+  }
+
+  private restartReleaseIdleTimeout(): void {
+    this.clearReleaseIdleTimeout();
+    this.releaseIdleTimeoutIdentifier.set(
+      window.setTimeout(() => {
+        this.releaseIdleTimeoutIdentifier.set(null);
+        this.release();
+      }, RELEASE_IDLE_MILLISECONDS)
+    );
+  }
+
+  private clearReleaseIdleTimeout(): void {
+    const releaseIdleTimeoutIdentifier = this.releaseIdleTimeoutIdentifier();
+    if (releaseIdleTimeoutIdentifier === null) {
+      return;
+    }
+
+    window.clearTimeout(releaseIdleTimeoutIdentifier);
+    this.releaseIdleTimeoutIdentifier.set(null);
   }
 
   private unnameExitElements(namedExits: readonly NamedExit[]): void {
@@ -315,13 +626,32 @@ export class PageSlideService {
       });
   }
 
-  private finishSliding(): void {
+  private finishSliding(transition: ViewTransition): void {
+    if (this.runningTransition() !== transition) {
+      return;
+    }
+
+    this.progressAnimation()?.stop();
+    this.clearReleaseIdleTimeout();
+    this.drivenSlide.set(null);
+    this.slideAnimations.set(null);
+    this.progressAnimation.set(null);
+    this.isSlideReleased.set(false);
+    this.isSlideCompleted.set(false);
+    this.isSlideFinishing.set(false);
     this.writableGridSlideOffset.set(NO_GRID_SLIDE_OFFSET);
+    this.renderer.removeClass(document.documentElement, DocumentElementClass.ScrollLock);
     this.runningTransition.set(null);
+    const pageContentElement = this.pageContentElement();
+    if (pageContentElement === null) {
+      return;
+    }
+
+    this.renderer.removeStyle(pageContentElement, VIEW_TRANSITION_NAME_PROPERTY, RendererStyleFlags2.DashCase);
   }
 
   private static getTranslateAxes(translate: string): readonly string[] {
-    if (translate === NO_TRANSLATE) {
+    if (translate === NONE_KEYWORD) {
       return NO_TRANSLATE_AXES;
     }
 

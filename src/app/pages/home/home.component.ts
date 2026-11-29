@@ -17,6 +17,7 @@ import {
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterOutlet, type Event, type Route } from '@angular/router';
 import { animationFrames, exhaustMap, filter, map, take } from 'rxjs';
+import { DocumentElementClass } from '../../../declarations/enums/document-element-class.enum';
 import { PageEdge } from '../../../declarations/enums/page-edge.enum';
 import { type PageNavigationInformation } from '../../../declarations/interfaces/page-navigation-information.interface';
 import { getNeighbourPageRoute } from '../../../utilities/get-neighbour-page-route.utility';
@@ -27,7 +28,6 @@ import { PageSlideService } from '../../services/page-slide.service';
 import { ScrollStateService } from '../../services/scroll-state.service';
 
 const VISIBLE_VISIBILITY = 'visible';
-const HOME_OVERSCROLL_CLASS = 'overscroll-y-none';
 const REVEALED_CONTENT_CLASSES =
   'opacity-100 visible transition-[opacity,visibility] duration-500 motion-reduce:duration-0';
 
@@ -46,6 +46,8 @@ const enum RevealPhase {
 })
 export class HomeComponent {
   private readonly root = viewChild.required<ElementRef<HTMLElement>>('root');
+
+  private readonly pageContent = viewChild.required<ElementRef<HTMLElement>>('pageContent');
 
   private readonly activatedRoute = inject(ActivatedRoute);
 
@@ -102,9 +104,9 @@ export class HomeComponent {
   constructor() {
     const renderer = inject(Renderer2);
     const documentElement = inject(DOCUMENT).documentElement;
-    renderer.addClass(documentElement, HOME_OVERSCROLL_CLASS);
+    renderer.addClass(documentElement, DocumentElementClass.OverscrollContainment);
     this.destroyRef.onDestroy(() => {
-      renderer.removeClass(documentElement, HOME_OVERSCROLL_CLASS);
+      renderer.removeClass(documentElement, DocumentElementClass.OverscrollContainment);
     });
 
     this.router.events
@@ -175,6 +177,10 @@ export class HomeComponent {
     afterNextRender(() => {
       this.scrollStateService.observe();
       this.pageEdgeGestureService.observe();
+      this.pageSlideService.setPageContentElement(this.pageContent().nativeElement);
+      this.destroyRef.onDestroy(() => {
+        this.pageSlideService.setPageContentElement(null);
+      });
       history.scrollRestoration = 'manual';
 
       if (getComputedStyle(this.root().nativeElement).visibility === VISIBLE_VISIBILITY) {

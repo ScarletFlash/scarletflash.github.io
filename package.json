@@ -32,6 +32,7 @@
     "@angular/router": "^22.3.0",
     "@angular/ssr": "^22.3.0",
     "@tanstack/pacer": "^0.23.1",
+    "arktype": "2.2.8",
     "feather-icons": "^4.0.0",
     "motion": "^14.14.0",
     "posthog-js": "^1.454.2",
