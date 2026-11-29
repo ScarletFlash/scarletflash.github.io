@@ -1,6 +1,7 @@
 export interface ReferralCard {
-  name: string;
-  imageSrc: string;
-  description: string;
-  url: string;
+  readonly name: string;
+  readonly description: string;
+  readonly iconSrc: string;
+  readonly href: string;
+  readonly linkTitle: string;
 }

@@ -1,5 +1,5 @@
 import { DestroyRef, Service, inject, signal } from '@angular/core';
-import { Subject } from 'rxjs';
+import { Subject, filter } from 'rxjs';
 import { WheelGestures, type VectorXYZ, type WheelEventState } from 'wheel-gestures';
 import { EventName } from '../../declarations/enums/event-name.enum';
 import { KeyboardKey } from '../../declarations/enums/keyboard-key.enum';
@@ -57,9 +57,11 @@ export class PageEdgeGestureService {
 
   private readonly pageSlideService = inject(PageSlideService);
 
+  private readonly isSuspended = signal(false);
+
   private readonly edgePushes = new Subject<PageNavigationInformation>();
 
-  public readonly pushes = this.edgePushes.asObservable();
+  public readonly pushes = this.edgePushes.pipe(filter(() => !this.isSuspended()));
 
   private readonly activeTouchIdentifier = signal<number | null>(null);
 
@@ -319,6 +321,16 @@ export class PageEdgeGestureService {
       abortController.abort();
       this.edgePushes.complete();
     });
+  }
+
+  public suspend(): void {
+    this.isSuspended.set(true);
+  }
+
+  public resume(): void {
+    this.isSuspended.set(false);
+    this.touchEdgeAnchorY.set(null);
+    this.recentScrollSamples.set([]);
   }
 
   private endTouch(event: TouchEvent): void {

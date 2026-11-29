@@ -40,8 +40,8 @@ import { type PageSlideExitPreparation } from '../../../../../declarations/inter
 import { type PageSlideExit } from '../../../../../declarations/interfaces/page-slide-exit.interface';
 import { getPixelLength } from '../../../../../utilities/get-pixel-length.utility';
 import { getReducedMotionMediaQueryList } from '../../../../../utilities/get-reduced-motion-media-query-list.utility';
+import { ContactButtonComponent } from '../../../../components/contact-button/contact-button.component';
 import { PageSlideService } from '../../../../services/page-slide.service';
-import { ContactButtonComponent } from '../contact-button/contact-button.component';
 
 const SINGLE_COLUMN_COUNT = 1;
 const MINIMUM_MULTI_COLUMN_VIEWPORT_WIDTH_PIXELS = 534;

@@ -14,9 +14,9 @@ import {
   viewChild,
   type ElementRef
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, EventType, Router, RouterOutlet, type Event, type Route } from '@angular/router';
-import { animationFrames, exhaustMap, filter, map, take } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterOutlet, type Route } from '@angular/router';
+import { animationFrames, exhaustMap, filter, take } from 'rxjs';
 import { DocumentElementClass } from '../../../declarations/enums/document-element-class.enum';
 import { PageEdge } from '../../../declarations/enums/page-edge.enum';
 import { type PageNavigationInformation } from '../../../declarations/interfaces/page-navigation-information.interface';
@@ -62,14 +62,6 @@ export class HomeComponent {
 
   private readonly destroyRef = inject(DestroyRef);
 
-  private readonly pageRoute = toSignal(
-    this.router.events.pipe(
-      filter((event: Event) => event.type === EventType.NavigationEnd),
-      map(() => this.getPageRoute())
-    ),
-    { initialValue: this.getPageRoute() }
-  );
-
   private readonly revealPhase = signal(
     this.scrollStateService.landingEdge() === PageEdge.Start ? RevealPhase.Revealed : RevealPhase.Fallback
   );
@@ -96,9 +88,9 @@ export class HomeComponent {
       renderer.removeClass(documentElement, DocumentElementClass.OverscrollContainment);
     });
 
-    this.router.events
+    this.scrollStateService.pageRouteChanges
       .pipe(
-        filter((event: Event) => event.type === EventType.NavigationEnd && this.isScrollStateSynchronized()),
+        filter(() => this.isScrollStateSynchronized()),
         takeUntilDestroyed()
       )
       .subscribe(() =>
@@ -123,7 +115,7 @@ export class HomeComponent {
 
           const neighbourPageRoute = getNeighbourPageRoute({
             pageRoutes,
-            pageRoute: this.pageRoute(),
+            pageRoute: this.scrollStateService.pageRoute(),
             direction: navigationInformation.direction
           });
           if (neighbourPageRoute === undefined) {
@@ -183,15 +175,6 @@ export class HomeComponent {
           this.isScrollStateSynchronized.set(true);
         });
     });
-  }
-
-  private getPageRoute(): Route {
-    const pageRoute = this.activatedRoute.snapshot.firstChild?.routeConfig;
-    if (pageRoute === null || pageRoute === undefined) {
-      throw new Error('Expected the home route to render one of its page routes');
-    }
-
-    return pageRoute;
   }
 
   private waitForNextRender(): Promise<void> {

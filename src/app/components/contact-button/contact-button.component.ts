@@ -1,7 +1,7 @@
 import { NgOptimizedImage } from '@angular/common';
 import { Component, ViewEncapsulation, computed, input, viewChild, type ElementRef } from '@angular/core';
-import { type ContactButton } from '../../../../../declarations/interfaces/contact-button.interface';
-import { type DataComponent } from '../../../../../declarations/types/data-component.type';
+import { type ContactButton } from '../../../declarations/interfaces/contact-button.interface';
+import { type DataComponent } from '../../../declarations/types/data-component.type';
 
 const EMAIL_PROTOCOL = 'mailto:';
 
