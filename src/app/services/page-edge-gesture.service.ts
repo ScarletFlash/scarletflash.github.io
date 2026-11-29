@@ -3,6 +3,7 @@ import { Subject } from 'rxjs';
 import { WheelGestures, type VectorXYZ, type WheelEventState } from 'wheel-gestures';
 import { KeyboardKey } from '../../declarations/enums/keyboard-key.enum';
 import { PageDirection } from '../../declarations/enums/page-direction.enum';
+import { PointerType } from '../../declarations/enums/pointer-type.enum';
 import { type PageNavigationInformation } from '../../declarations/interfaces/page-navigation-information.interface';
 import { type ScrollMeasurement } from '../../declarations/interfaces/scroll-measurement.interface';
 import { getScrollMeasurement } from '../../utilities/get-scroll-measurement.utility';
@@ -11,6 +12,8 @@ import { isAtPageStart } from '../../utilities/is-at-page-start.utility';
 
 const NO_DISTANCE = 0;
 const TOUCH_PUSH_THRESHOLD_PIXELS = 24;
+const MOMENTUM_PUSH_MINIMUM_VELOCITY_PIXELS_PER_MILLISECOND = 4;
+const SCROLL_VELOCITY_WINDOW_MILLISECONDS = 100;
 const SINGLE_TOUCH_COUNT = 1;
 const INTERACTIVE_ELEMENT_SELECTOR =
   "a[href], button, input, select, textarea, summary, [contenteditable], [role='button'], [role='link']";
@@ -35,6 +38,11 @@ interface TouchSample {
   readonly timeStamp: DOMHighResTimeStamp;
 }
 
+interface ScrollSample {
+  readonly scrollPosition: number;
+  readonly timeStamp: DOMHighResTimeStamp;
+}
+
 interface GetPushedDirectionParameters {
   readonly requestedDirection: PageDirection | null;
   readonly measurement: ScrollMeasurement;
@@ -56,6 +64,10 @@ export class PageEdgeGestureService {
 
   private readonly lastTouchSample = signal<TouchSample | null>(null);
 
+  private readonly recentScrollSamples = signal<readonly ScrollSample[]>([]);
+
+  private readonly isMomentumScrollInput = signal(false);
+
   public observe(): void {
     const abortController = new AbortController();
     const listenerOptions: AddEventListenerOptions = {
@@ -67,30 +79,69 @@ export class PageEdgeGestureService {
       preventWheelAction: false,
       reverseSign: false
     });
-    const removeWheelGestureListener = wheelGestures.on(
-      'wheel',
-      ({ isStart, axisDelta, axisVelocity, event }: WheelEventState) => {
-        if (event.ctrlKey === true) {
+    const removeWheelGestureListener = wheelGestures.on('wheel', ({ isStart, axisDelta, event }: WheelEventState) => {
+      if (event.ctrlKey === true) {
+        return;
+      }
+
+      this.isMomentumScrollInput.set(true);
+      if (!isStart) {
+        return;
+      }
+
+      const [, verticalDelta]: VectorXYZ = axisDelta;
+      const pushedDirection = PageEdgeGestureService.getPushedDirection({
+        requestedDirection: PageEdgeGestureService.getRequestedDirection(verticalDelta),
+        measurement: getScrollMeasurement()
+      });
+      if (pushedDirection === null) {
+        return;
+      }
+
+      this.edgePushes.next({ direction: pushedDirection, velocityPixelsPerMillisecond: null });
+    });
+    wheelGestures.observe(window);
+
+    window.addEventListener(
+      'scroll',
+      (event: Event) => {
+        const measurement = getScrollMeasurement();
+        const recentScrollSamples = this.recentScrollSamples()
+          .filter(
+            (scrollSample: ScrollSample) =>
+              event.timeStamp - scrollSample.timeStamp <= SCROLL_VELOCITY_WINDOW_MILLISECONDS
+          )
+          .concat([{ scrollPosition: measurement.scrollPosition, timeStamp: event.timeStamp }]);
+        this.recentScrollSamples.set(recentScrollSamples);
+
+        const [oldestScrollSample]: readonly ScrollSample[] = recentScrollSamples;
+        if (oldestScrollSample === undefined || event.timeStamp <= oldestScrollSample.timeStamp) {
           return;
         }
 
-        const [, verticalDelta]: VectorXYZ = axisDelta;
-        const [, verticalVelocity]: VectorXYZ = axisVelocity;
+        const scrollDistance = measurement.scrollPosition - oldestScrollSample.scrollPosition;
+        const velocityPixelsPerMillisecond =
+          Math.abs(scrollDistance) / (event.timeStamp - oldestScrollSample.timeStamp);
+        if (
+          !this.isMomentumScrollInput() ||
+          velocityPixelsPerMillisecond < MOMENTUM_PUSH_MINIMUM_VELOCITY_PIXELS_PER_MILLISECOND
+        ) {
+          return;
+        }
+
         const pushedDirection = PageEdgeGestureService.getPushedDirection({
-          requestedDirection: PageEdgeGestureService.getRequestedDirection(verticalDelta),
-          measurement: getScrollMeasurement()
+          requestedDirection: PageEdgeGestureService.getRequestedDirection(scrollDistance),
+          measurement
         });
         if (pushedDirection === null) {
           return;
         }
 
-        this.edgePushes.next({
-          direction: pushedDirection,
-          velocityPixelsPerMillisecond: isStart ? null : Math.abs(verticalVelocity)
-        });
-      }
+        this.recentScrollSamples.set([]);
+        this.edgePushes.next({ direction: pushedDirection, velocityPixelsPerMillisecond });
+      },
+      listenerOptions
     );
-    wheelGestures.observe(window);
 
     window.addEventListener(
       'touchstart',
@@ -104,8 +155,10 @@ export class PageEdgeGestureService {
           return;
         }
 
+        this.isMomentumScrollInput.set(true);
+        const measurement = getScrollMeasurement();
         this.activeTouchIdentifier.set(startedTouch.identifier);
-        this.touchEdgeAnchorY.set(null);
+        this.touchEdgeAnchorY.set(isAtPageStart(measurement) || isAtPageEnd(measurement) ? startedTouch.clientY : null);
         this.isTouchPushConsumed.set(false);
         this.lastTouchSample.set({ clientY: startedTouch.clientY, timeStamp: event.timeStamp });
       },
@@ -125,14 +178,11 @@ export class PageEdgeGestureService {
         }
 
         this.lastTouchSample.set({ clientY: activeTouch.clientY, timeStamp: event.timeStamp });
-        const measurement = getScrollMeasurement();
-        if (!isAtPageStart(measurement) && !isAtPageEnd(measurement)) {
-          this.touchEdgeAnchorY.set(null);
+        const anchorY = this.touchEdgeAnchorY();
+        if (anchorY === null) {
           return;
         }
 
-        const anchorY = this.touchEdgeAnchorY() ?? activeTouch.clientY;
-        this.touchEdgeAnchorY.set(anchorY);
         const pushDistance = anchorY - activeTouch.clientY;
         if (Math.abs(pushDistance) < TOUCH_PUSH_THRESHOLD_PIXELS) {
           return;
@@ -140,7 +190,7 @@ export class PageEdgeGestureService {
 
         const pushedDirection = PageEdgeGestureService.getPushedDirection({
           requestedDirection: PageEdgeGestureService.getRequestedDirection(pushDistance),
-          measurement
+          measurement: getScrollMeasurement()
         });
         if (pushedDirection === null) {
           return;
@@ -174,8 +224,21 @@ export class PageEdgeGestureService {
     );
 
     window.addEventListener(
+      'pointerdown',
+      (event: PointerEvent) => {
+        if (event.pointerType === PointerType.Touch) {
+          return;
+        }
+
+        this.isMomentumScrollInput.set(false);
+      },
+      listenerOptions
+    );
+
+    window.addEventListener(
       'keydown',
       (event: KeyboardEvent) => {
+        this.isMomentumScrollInput.set(false);
         if (
           event.defaultPrevented ||
           event.repeat ||
