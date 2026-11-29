@@ -1,6 +1,6 @@
 import { Component, ViewEncapsulation } from '@angular/core';
-import { ContactButtonsComponent } from '../../components/contact-buttons/contact-buttons.component';
-import { CONTACT_BUTTON_BY_CONTACT } from '../../contact-button-by-contact';
+import { CONTACT_BUTTON_BY_CONTACT } from '../../../declarations/constants/contact-button-by-contact';
+import { ContactButtonsComponent } from './components/contact-buttons/contact-buttons.component';
 
 @Component({
   selector: 'app-contacts-page',

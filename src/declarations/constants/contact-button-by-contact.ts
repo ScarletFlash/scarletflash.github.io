@@ -1,5 +1,5 @@
-import { Contact } from '../../../declarations/enums/contact.enum';
-import { type ContactButton } from '../../../declarations/interfaces/contact-button.interface';
+import { Contact } from '../enums/contact.enum';
+import { type ContactButton } from '../interfaces/contact-button.interface';
 
 export const CONTACT_BUTTON_BY_CONTACT: ReadonlyMap<Contact, ContactButton> = new Map<Contact, ContactButton>([
   [

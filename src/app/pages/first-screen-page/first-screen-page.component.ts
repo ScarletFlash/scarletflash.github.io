@@ -1,12 +1,12 @@
 import { Component, ViewEncapsulation, computed, inject } from '@angular/core';
 import { ROUTER_OUTLET_DATA } from '@angular/router';
-import { Contact } from '../../../../../declarations/enums/contact.enum';
-import { type ContactButton } from '../../../../../declarations/interfaces/contact-button.interface';
-import { AvatarComponent } from '../../components/avatar/avatar.component';
-import { ContactsComponent } from '../../components/contacts/contacts.component';
-import { CurrentJobButtonComponent } from '../../components/current-job-button/current-job-button.component';
-import { TextRouletteComponent } from '../../components/text-roulette/text-roulette.component';
-import { CONTACT_BUTTON_BY_CONTACT } from '../../contact-button-by-contact';
+import { CONTACT_BUTTON_BY_CONTACT } from '../../../declarations/constants/contact-button-by-contact';
+import { Contact } from '../../../declarations/enums/contact.enum';
+import { type ContactButton } from '../../../declarations/interfaces/contact-button.interface';
+import { AvatarComponent } from './components/avatar/avatar.component';
+import { ContactsComponent } from './components/contacts/contacts.component';
+import { CurrentJobButtonComponent } from './components/current-job-button/current-job-button.component';
+import { TextRouletteComponent } from './components/text-roulette/text-roulette.component';
 
 const getFirstScreenContactButtons = ([contact, contactButton]: readonly [
   Contact,
