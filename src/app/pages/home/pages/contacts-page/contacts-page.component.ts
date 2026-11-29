@@ -6,10 +6,11 @@ import { CONTACT_BUTTON_BY_CONTACT } from '../../contact-button-by-contact';
   selector: 'app-contacts-page',
   imports: [ContactButtonsComponent],
   template: `
-    <section class="sticky top-0 flex min-h-svh flex-col justify-between border-t border-gray-300 px-5 pb-5">
-      <h2 class="py-5">Contacts</h2>
-
-      <app-contact-buttons [contacts]="contactButtons" />
+    <section class="sticky top-0 flex min-h-svh flex-col justify-center p-16">
+      <app-contact-buttons
+        class="translate-y-[min(33svh,calc(50svh-50%-(--spacing(16))))]"
+        [contacts]="contactButtons"
+      />
     </section>
 
     <section
