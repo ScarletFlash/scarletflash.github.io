@@ -37,6 +37,7 @@
     "motion": "^14.14.0",
     "posthog-js": "^1.454.2",
     "rxjs": "~7.8.0",
+    "simple-icons": "16.38.1",
     "three": "^0.187.0",
     "tslib": "^2.9.1",
     "wheel-gestures": "^2.3.0"

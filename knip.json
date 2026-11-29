@@ -5,6 +5,6 @@
     "src/app/pages/sibe-page/sibe-page.component.ts"
   ],
   "ignoreBinaries": ["ng"],
-  "ignoreDependencies": ["@fontsource-variable/catamaran", "feather-icons", "tailwindcss"],
+  "ignoreDependencies": ["@fontsource-variable/catamaran", "feather-icons", "simple-icons", "tailwindcss"],
   "treatConfigHintsAsErrors": true
 }
