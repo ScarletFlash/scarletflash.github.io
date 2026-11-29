@@ -1,16 +1,22 @@
 <a
+  #anchor
   [href]="href()"
   [attr.target]="isEmailLink() ? null : '_blank'"
   [attr.rel]="isEmailLink() ? null : 'noopener noreferrer'"
-  class="relative flex items-center justify-center gap-3 rounded-md border px-4 py-3 outline-offset-8 outline-accent transition-shadow select-none before:absolute before:top-0 before:left-0 before:-z-10 before:size-full before:translate-x-1.5 before:translate-y-1.5 before:rounded-md before:border before:border-gray-300/10 before:bg-gray-300/25 before:backdrop-blur-sm before:transition-transform hover:shadow-[0_0_24px_var(--color-gray-300)] hover:before:translate-0 focus-visible:shadow-[0_0_24px_var(--color-gray-300)] focus-visible:outline focus-visible:before:translate-0 motion-reduce:transition-none motion-reduce:before:transition-none"
+  class="relative flex justify-center rounded-md border outline-offset-8 outline-accent transition-shadow select-none before:absolute before:top-0 before:left-0 before:-z-10 before:size-full before:translate-x-1.5 before:translate-y-1.5 before:rounded-md before:border before:border-gray-300/10 before:bg-gray-300/25 before:backdrop-blur-sm before:transition-transform hover:shadow-[0_0_24px_var(--color-gray-300)] hover:before:translate-0 focus-visible:shadow-[0_0_24px_var(--color-gray-300)] focus-visible:outline focus-visible:before:translate-0 motion-reduce:transition-none motion-reduce:before:transition-none"
 >
-  <img
-    [ngSrc]="iconSrc()"
-    alt=""
-    width="24"
-    height="24"
-    class="pointer-events-none invert"
-  />
+  <section
+    #content
+    class="flex w-max items-center gap-3 px-4 py-3"
+  >
+    <img
+      [ngSrc]="iconSrc()"
+      alt=""
+      width="24"
+      height="24"
+      class="pointer-events-none invert"
+    />
 
-  <span class="text-nowrap">{{ title() }}</span>
+    <span class="text-nowrap">{{ title() }}</span>
+  </section>
 </a>

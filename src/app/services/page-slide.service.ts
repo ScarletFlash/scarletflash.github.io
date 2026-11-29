@@ -1,12 +1,17 @@
-import { ErrorHandler, Service, computed, inject, signal } from '@angular/core';
+import { ErrorHandler, RendererFactory2, RendererStyleFlags2, Service, computed, inject, signal } from '@angular/core';
 import { Router, type ViewTransitionInfo } from '@angular/router';
 import {
   animate,
   cubicBezierAsString,
   millisecondsToSeconds,
+  type AnimationPlaybackControls,
   type AnimationPlaybackControlsWithThen,
   type BezierDefinition
 } from 'motion';
+import { CSS_VALUE_SEPARATOR } from '../../declarations/constants/css-value-separator';
+import { Opacity } from '../../declarations/enums/opacity.enum';
+import { type PageSlideExitParticipant } from '../../declarations/interfaces/page-slide-exit-participant.interface';
+import { type PageSlideExitPreparation } from '../../declarations/interfaces/page-slide-exit-preparation.interface';
 import { getClampedValue } from '../../utilities/get-clamped-value.utility';
 import { getPageNavigationInformation } from '../../utilities/get-page-navigation-information.utility';
 import { getPageSlideDistance } from '../../utilities/get-page-slide-distance.utility';
@@ -30,18 +35,22 @@ const NEW_PAGE_CONTENT_IMAGE = `::view-transition-new(${PAGE_CONTENT_VIEW_TRANSI
 const OLD_ROOT_IMAGE = '::view-transition-old(root)';
 const NEW_ROOT_IMAGE = '::view-transition-new(root)';
 const HOLDING_FILL_MODE: FillMode = 'both';
-const HIDDEN_OPACITY = 0;
-const VISIBLE_OPACITY = 1;
 const NO_TRANSLATE = 'none';
 const NO_TRANSLATE_AXES: readonly string[] = ['0px', '0px', '0px'];
 const TRANSLATE_AXIS_PATTERN = /(?:[^\s()]+|\((?:[^()]|\([^()]*\))*\))+/g;
-const TRANSLATE_AXIS_SEPARATOR = ' ';
+const VIEW_TRANSITION_NAME_PROPERTY = 'view-transition-name';
+const EXIT_VIEW_TRANSITION_NAME_PREFIX = 'page-slide-exit-';
 
 interface CapturedAnimation {
   readonly animation: Animation;
   readonly effect: KeyframeEffect;
   readonly targetStyle: CSSStyleDeclaration;
   readonly currentTime: number;
+}
+
+interface NamedExit {
+  readonly preparation: PageSlideExitPreparation;
+  readonly names: readonly string[];
 }
 
 interface ContinuedAnimation {
@@ -64,6 +73,20 @@ export class PageSlideService {
   private readonly writableGridSlideOffset = signal(NO_GRID_SLIDE_OFFSET);
 
   public readonly gridSlideOffset = this.writableGridSlideOffset.asReadonly();
+
+  private readonly renderer = inject(RendererFactory2).createRenderer(null, null);
+
+  private readonly exitParticipants = new Set<PageSlideExitParticipant>();
+
+  private exitNameCount = 0;
+
+  public addExitParticipant(participant: PageSlideExitParticipant): void {
+    this.exitParticipants.add(participant);
+  }
+
+  public removeExitParticipant(participant: PageSlideExitParticipant): void {
+    this.exitParticipants.delete(participant);
+  }
 
   public slide({ transition }: ViewTransitionInfo): void {
     const navigationInformation = getPageNavigationInformation(this.router.currentNavigation()?.extras.info);
@@ -113,12 +136,37 @@ export class PageSlideService {
               ...keyframe,
               translate: PageSlideService.getTranslateAxes(keyframe['translate'])
                 .map((axis: string, index: number) => `calc(${axis} - ${capturedTranslateAxes[index]})`)
-                .join(TRANSLATE_AXIS_SEPARATOR)
+                .join(CSS_VALUE_SEPARATOR)
             };
           }),
           timing: effect.getTiming(),
           currentTime
         };
+      }
+    );
+    const namedExits: readonly NamedExit[] = Array.from(
+      this.exitParticipants,
+      (participant: PageSlideExitParticipant): NamedExit => {
+        const preparation = participant.prepareExit();
+
+        return {
+          preparation,
+          names: preparation.elements.map((element: Element) => {
+            this.exitNameCount += 1;
+            const name = `${EXIT_VIEW_TRANSITION_NAME_PREFIX}${this.exitNameCount}`;
+            this.renderer.setStyle(element, VIEW_TRANSITION_NAME_PROPERTY, name, RendererStyleFlags2.DashCase);
+
+            return name;
+          })
+        };
+      }
+    );
+    transition.updateCallbackDone.then(
+      () => {
+        this.unnameExitElements(namedExits);
+      },
+      () => {
+        this.unnameExitElements(namedExits);
       }
     );
     const slideDistance = getPageSlideDistance(navigationInformation.direction);
@@ -168,23 +216,23 @@ export class PageSlideService {
                 `translateY(${scrollShiftSinceCapture}px)`,
                 `translateY(${scrollShiftSinceCapture - slideDistance}px)`
               ],
-              opacity: [VISIBLE_OPACITY, VISIBLE_OPACITY]
+              opacity: [Opacity.Visible, Opacity.Visible]
             },
             { ...slideTiming, pseudoElement: OLD_PAGE_CONTENT_IMAGE }
           ),
           documentElement.animate(
             {
               transform: [`translateY(${slideDistance}px)`, `translateY(${NO_SLIDE_SHIFT}px)`],
-              opacity: [VISIBLE_OPACITY, VISIBLE_OPACITY]
+              opacity: [Opacity.Visible, Opacity.Visible]
             },
             { ...slideTiming, pseudoElement: NEW_PAGE_CONTENT_IMAGE }
           ),
           documentElement.animate(
-            { opacity: [HIDDEN_OPACITY, HIDDEN_OPACITY] },
+            { opacity: [Opacity.Hidden, Opacity.Hidden] },
             { ...slideTiming, pseudoElement: OLD_ROOT_IMAGE }
           ),
           documentElement.animate(
-            { opacity: [VISIBLE_OPACITY, VISIBLE_OPACITY] },
+            { opacity: [Opacity.Visible, Opacity.Visible] },
             { ...slideTiming, pseudoElement: NEW_ROOT_IMAGE }
           )
         ]
@@ -207,11 +255,29 @@ export class PageSlideService {
               ),
               (oldImage: string) =>
                 documentElement.animate(
-                  { opacity: [VISIBLE_OPACITY, VISIBLE_OPACITY] },
+                  { opacity: [Opacity.Visible, Opacity.Visible] },
                   { ...slideTiming, pseudoElement: oldImage }
                 )
             )
+          )
+          .concat(
+            namedExits
+              .flatMap((namedExit: NamedExit) => namedExit.names)
+              .map((name: string) =>
+                documentElement.animate(
+                  {
+                    translate: [`0px ${NO_SLIDE_SHIFT}px`, `0px ${-slideDistance}px`]
+                  },
+                  { ...slideTiming, pseudoElement: `::view-transition-group(${name})` }
+                )
+              )
           );
+        const exitAnimations = namedExits.flatMap(({ preparation, names }: NamedExit) =>
+          preparation.play({
+            oldImages: names.map((name: string) => `::view-transition-old(${name})`),
+            durationMilliseconds: slideDurationMilliseconds
+          })
+        );
         this.writableGridSlideOffset.set(slideDistance);
         const gridSlideAnimation: AnimationPlaybackControlsWithThen = animate(slideDistance, NO_GRID_SLIDE_OFFSET, {
           duration: millisecondsToSeconds(slideDurationMilliseconds),
@@ -226,6 +292,9 @@ export class PageSlideService {
             slideAnimations.forEach((slideAnimation: Animation) => {
               slideAnimation.cancel();
             });
+            exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
+              exitAnimation.cancel();
+            });
             gridSlideAnimation.complete();
           })
           .catch((error: unknown) => {
@@ -236,6 +305,14 @@ export class PageSlideService {
         this.finishSliding();
       }
     );
+  }
+
+  private unnameExitElements(namedExits: readonly NamedExit[]): void {
+    namedExits
+      .flatMap((namedExit: NamedExit) => namedExit.preparation.elements)
+      .forEach((element: Element) => {
+        this.renderer.removeStyle(element, VIEW_TRANSITION_NAME_PROPERTY, RendererStyleFlags2.DashCase);
+      });
   }
 
   private finishSliding(): void {
