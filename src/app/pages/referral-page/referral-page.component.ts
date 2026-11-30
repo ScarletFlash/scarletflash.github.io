@@ -18,9 +18,11 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, type ParamMap } from '@angular/router';
 import { Debouncer } from '@tanstack/pacer';
 import { type } from 'arktype';
+import { animate, secondsToMilliseconds, type AnimationPlaybackControlsWithThen } from 'motion';
 import { map, skip } from 'rxjs';
 import { FIRST_REFERRAL_INDEX } from '../../../declarations/constants/first-referral-index';
 import { LAST_REFERRAL_INDEX } from '../../../declarations/constants/last-referral-index';
+import { NO_VELOCITY } from '../../../declarations/constants/no-velocity';
 import { REFERRAL_CARD_BY_REFERRAL } from '../../../declarations/constants/referral-card-by-referral';
 import { REFERRALS } from '../../../declarations/constants/referrals';
 import { DocumentElementClass } from '../../../declarations/enums/document-element-class.enum';
@@ -39,6 +41,11 @@ import { ReferralRingComponent } from './components/referral-ring/referral-ring.
 
 const SCROLL_IDLE_DEBOUNCE_TIME_MILLISECONDS = 150;
 const SCROLL_POSITION_TOLERANCE_PIXELS = 1;
+const MAXIMUM_LANDING_DEPTH_STEP_RATIO = 0.25;
+const NATURAL_LANDING_ANGULAR_FREQUENCY_RADIANS_PER_SECOND = 8;
+const CRITICAL_DAMPING_PER_ANGULAR_FREQUENCY = 2;
+const LANDING_SPRING_PRECISION_PIXELS = 0.5;
+const LANDING_SPRING_MINIMUM_SPEED_PIXELS_PER_SECOND = 20;
 const STEP_INDEX_BY_REFERRAL: ReadonlyMap<Referral, number> = new Map<Referral, number>(
   REFERRALS.map((referral: Referral, index: number) => [referral, index])
 );
@@ -102,16 +109,20 @@ export class ReferralPageComponent {
 
   protected readonly scrollProgress = signal(getStepIndex(this.productReferral()));
 
-  protected readonly selectedReferral = computed(() =>
-    validateReferral.assert(
-      REFERRALS.at(
-        getClampedValue({
-          value: Math.round(this.scrollProgress()),
-          minimum: FIRST_REFERRAL_INDEX,
-          maximum: LAST_REFERRAL_INDEX
-        })
+  private readonly landingReferral = signal<Referral | null>(null);
+
+  protected readonly selectedReferral = computed(
+    () =>
+      this.landingReferral() ??
+      validateReferral.assert(
+        REFERRALS.at(
+          getClampedValue({
+            value: Math.round(this.scrollProgress()),
+            minimum: FIRST_REFERRAL_INDEX,
+            maximum: LAST_REFERRAL_INDEX
+          })
+        )
       )
-    )
   );
 
   protected readonly selectedReferralCard = computed(() => getReferralCard(this.selectedReferral()));
@@ -130,6 +141,10 @@ export class ReferralPageComponent {
 
   private readonly isScrollSnapSuspended = signal(false);
 
+  private readonly isLandingPending = signal(false);
+
+  private readonly landingAnimation = signal<AnimationPlaybackControlsWithThen | null>(null);
+
   private readonly isSettling = signal(false);
 
   private readonly synchronizingReferral = signal<Referral | null>(null);
@@ -145,12 +160,60 @@ export class ReferralPageComponent {
     const destroyRef = inject(DestroyRef);
     const abortController = new AbortController();
     this.pageEdgeGestureService.absorbGestureTail();
+    this.isLandingPending.set(
+      this.pageEdgeGestureService.isAbsorbingGestureTail() && this.pageSlideService.isSliding()
+    );
     destroyRef.onDestroy(() => {
+      this.stopLandingAnimation();
       abortController.abort();
       this.scrollSettleDebouncer.cancel();
       this.removeScrollSnap();
       this.pageEdgeGestureService.resume();
       this.pageEdgeGestureService.releaseGestureTail();
+    });
+
+    this.pageEdgeGestureService.gestureStarts.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.isLandingPending.set(false);
+      this.stopLandingAnimation();
+    });
+
+    effect(() => {
+      if (!this.isLandingPending() || !this.isRendered() || this.pageSlideService.isSliding()) {
+        return;
+      }
+
+      untracked(() => {
+        this.isLandingPending.set(false);
+        const landingVelocityPixelsPerMillisecond = this.pageSlideService.landingVelocityPixelsPerMillisecond();
+        if (landingVelocityPixelsPerMillisecond === NO_VELOCITY || getReducedMotionMediaQueryList().matches) {
+          return;
+        }
+
+        const maximumDepth = this.getStepHeight() * MAXIMUM_LANDING_DEPTH_STEP_RATIO;
+        const landingVelocityPixelsPerSecond = secondsToMilliseconds(landingVelocityPixelsPerMillisecond);
+        const landingSpeed = Math.abs(landingVelocityPixelsPerSecond);
+        const naturalDepth = landingSpeed / (NATURAL_LANDING_ANGULAR_FREQUENCY_RADIANS_PER_SECOND * Math.E);
+        const depth = maximumDepth * (1 - Math.exp(-naturalDepth / maximumDepth));
+        const angularFrequency = landingSpeed / (depth * Math.E);
+        const landingPosition = window.scrollY;
+        this.landingReferral.set(this.selectedReferral());
+        this.landingAnimation.set(
+          animate(landingPosition, landingPosition, {
+            type: 'spring',
+            stiffness: angularFrequency ** 2,
+            damping: CRITICAL_DAMPING_PER_ANGULAR_FREQUENCY * angularFrequency,
+            velocity: landingVelocityPixelsPerSecond,
+            restDelta: LANDING_SPRING_PRECISION_PIXELS,
+            restSpeed: LANDING_SPRING_MINIMUM_SPEED_PIXELS_PER_SECOND,
+            onUpdate: (position: number) => {
+              window.scrollTo({ top: position, behavior: 'instant' });
+            },
+            onComplete: () => {
+              this.stopLandingAnimation();
+            }
+          })
+        );
+      });
     });
 
     this.productReferralChanges.pipe(skip(1), takeUntilDestroyed()).subscribe((productReferral: Referral) => {
@@ -162,7 +225,12 @@ export class ReferralPageComponent {
     });
 
     effect(() => {
-      if (!this.isRendered() || this.isScrollSnapSuspended() || this.pageEdgeGestureService.isAbsorbingGestureTail()) {
+      if (
+        !this.isRendered() ||
+        this.isScrollSnapSuspended() ||
+        this.landingAnimation() !== null ||
+        this.pageEdgeGestureService.isAbsorbingGestureTail()
+      ) {
         this.removeScrollSnap();
         return;
       }
@@ -261,6 +329,7 @@ export class ReferralPageComponent {
   }
 
   protected scrollToReferral(referral: Referral): void {
+    this.stopLandingAnimation();
     const top = Math.min(getStepIndex(referral) * this.getStepHeight(), getScrollMeasurement().maximumScrollPosition);
     this.requestedReferral.set(referral);
     this.pageEdgeGestureService.suspend();
@@ -299,6 +368,12 @@ export class ReferralPageComponent {
     }
 
     return firstStep.nativeElement.offsetHeight;
+  }
+
+  private stopLandingAnimation(): void {
+    this.landingAnimation()?.stop();
+    this.landingAnimation.set(null);
+    this.landingReferral.set(null);
   }
 
   private removeScrollSnap(): void {

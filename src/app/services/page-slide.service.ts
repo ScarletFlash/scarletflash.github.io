@@ -12,6 +12,7 @@ import {
 } from 'motion';
 import { CSS_VALUE_SEPARATOR } from '../../declarations/constants/css-value-separator';
 import { EASE_OUT_CUBIC } from '../../declarations/constants/ease-out-cubic';
+import { NO_VELOCITY } from '../../declarations/constants/no-velocity';
 import { ZERO_LENGTH } from '../../declarations/constants/zero-length';
 import { DocumentElementClass } from '../../declarations/enums/document-element-class.enum';
 import { EventName } from '../../declarations/enums/event-name.enum';
@@ -55,7 +56,6 @@ const NO_SPRING_ELASTICITY = 0;
 const RELEASE_IDLE_MILLISECONDS = 120;
 const NO_PROGRESS = 0;
 const FULL_PROGRESS = 1;
-const NO_VELOCITY = 0;
 const NO_GRID_SLIDE_OFFSET = 0;
 const NO_SLIDE_SHIFT = 0;
 const NONE_KEYWORD = 'none';
@@ -133,6 +133,10 @@ export class PageSlideService {
 
   public readonly gridSlideOffset = this.writableGridSlideOffset.asReadonly();
 
+  private readonly writableLandingVelocityPixelsPerMillisecond = signal(NO_VELOCITY);
+
+  public readonly landingVelocityPixelsPerMillisecond = this.writableLandingVelocityPixelsPerMillisecond.asReadonly();
+
   private readonly renderer = inject(RendererFactory2).createRenderer(null, null);
 
   private readonly exitParticipants = new Set<PageSlideExitParticipant>();
@@ -201,6 +205,9 @@ export class PageSlideService {
         velocityPixelsPerMillisecond > NO_VELOCITY
           ? Math.min(remainingDistance / velocityPixelsPerMillisecond, MAXIMUM_SLIDE_DURATION_MILLISECONDS)
           : DEFAULT_SLIDE_DURATION_MILLISECONDS;
+      this.writableLandingVelocityPixelsPerMillisecond.set(
+        (Math.sign(drivenSlide.slideDistance) * remainingDistance) / durationMilliseconds
+      );
 
       this.progressAnimation()?.stop();
       this.progressAnimation.set(
@@ -349,6 +356,7 @@ export class PageSlideService {
     this.progressAnimation()?.stop();
     this.releaseIdleDebouncer.cancel();
     this.drivenSlide.set(drivenSlide);
+    this.writableLandingVelocityPixelsPerMillisecond.set(NO_VELOCITY);
     this.slideAnimations.set(null);
     this.targetProgress.set(NO_PROGRESS);
     this.progressAnimation.set(null);

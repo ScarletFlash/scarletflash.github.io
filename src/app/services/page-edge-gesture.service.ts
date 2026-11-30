@@ -69,6 +69,10 @@ export class PageEdgeGestureService {
 
   private readonly gestureTailSource = signal<GestureTailSource | null>(null);
 
+  private readonly gestureStartEvents = new Subject<void>();
+
+  public readonly gestureStarts = this.gestureStartEvents.asObservable();
+
   public readonly isAbsorbingGestureTail = computed(() => this.gestureTailSource() !== null);
 
   public readonly pushes = this.edgePushes.pipe(filter(() => !this.isSuspended() && !this.isAbsorbingGestureTail()));
@@ -114,6 +118,7 @@ export class PageEdgeGestureService {
       ({ isStart, isEnding }: WheelEventState) => {
         if (isStart) {
           this.isWheelGestureActive.set(true);
+          this.gestureStartEvents.next();
         }
 
         if (isStart && this.gestureTailSource() === GestureTailSource.Touch) {
@@ -322,6 +327,7 @@ export class PageEdgeGestureService {
       EventName.PointerDown,
       (event: PointerEvent) => {
         this.releaseGestureTail();
+        this.gestureStartEvents.next();
         if (event.pointerType === PointerType.Touch) {
           return;
         }
@@ -337,6 +343,7 @@ export class PageEdgeGestureService {
         if (!event.repeat) {
           this.isKeyRepeatAbsorbed.set(false);
           this.releaseGestureTail();
+          this.gestureStartEvents.next();
           return;
         }
 
@@ -388,6 +395,7 @@ export class PageEdgeGestureService {
       abortController.abort();
       this.releaseGestureTail();
       this.edgePushes.complete();
+      this.gestureStartEvents.complete();
     });
   }
 
