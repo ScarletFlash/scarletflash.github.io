@@ -61,7 +61,7 @@ export const homeRoutes: Routes = [
           import('../referral-page/referral-page.component').then(
             ({ ReferralPageComponent }: typeof ReferralPageComponentModule) => ReferralPageComponent
           ),
-        data: { [RouteDataKey.BackgroundMotion]: BackgroundMotion.Static },
+        data: { [RouteDataKey.BackgroundMotion]: BackgroundMotion.Content },
         children: [
           {
             path: EMPTY_ROUTE_PATH,

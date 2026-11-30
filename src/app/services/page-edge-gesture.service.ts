@@ -1,6 +1,7 @@
-import { DestroyRef, Service, inject, signal } from '@angular/core';
+import { DOCUMENT, DestroyRef, RendererFactory2, Service, computed, inject, signal } from '@angular/core';
 import { Subject, filter } from 'rxjs';
 import { WheelGestures, type VectorXYZ, type WheelEventState } from 'wheel-gestures';
+import { DocumentElementClass } from '../../declarations/enums/document-element-class.enum';
 import { EventName } from '../../declarations/enums/event-name.enum';
 import { KeyboardKey } from '../../declarations/enums/keyboard-key.enum';
 import { PageDirection } from '../../declarations/enums/page-direction.enum';
@@ -32,6 +33,11 @@ const PAGE_DIRECTION_BY_KEY: ReadonlyMap<string, PageDirection> = new Map<string
 const PAGE_DIRECTION_BY_SHIFTED_KEY: ReadonlyMap<string, PageDirection> = new Map<string, PageDirection>(
   Array.from(PAGE_DIRECTION_BY_KEY).concat([[KeyboardKey.Space, PageDirection.Previous]])
 );
+const enum GestureTailSource {
+  Wheel = 'wheel',
+  Touch = 'touch'
+}
+
 const BLOCKING_MODIFIER_FLAGS = ['altKey', 'ctrlKey', 'metaKey'] as const;
 
 type BlockingModifierFlag = (typeof BLOCKING_MODIFIER_FLAGS)[number];
@@ -61,9 +67,15 @@ export class PageEdgeGestureService {
 
   private readonly edgePushes = new Subject<PageNavigationInformation>();
 
-  public readonly pushes = this.edgePushes.pipe(filter(() => !this.isSuspended()));
+  private readonly gestureTailSource = signal<GestureTailSource | null>(null);
+
+  public readonly isAbsorbingGestureTail = computed(() => this.gestureTailSource() !== null);
+
+  public readonly pushes = this.edgePushes.pipe(filter(() => !this.isSuspended() && !this.isAbsorbingGestureTail()));
 
   private readonly activeTouchIdentifier = signal<number | null>(null);
+
+  private readonly activeTouchAbortController = signal<AbortController | null>(null);
 
   private readonly touchEdgeAnchorY = signal<number | null>(null);
 
@@ -77,6 +89,19 @@ export class PageEdgeGestureService {
 
   private readonly lastWheelTimeStamp = signal<DOMHighResTimeStamp | null>(null);
 
+  private readonly wheelGestures = WheelGestures({
+    preventWheelAction: false,
+    reverseSign: false
+  });
+
+  private readonly renderer = inject(RendererFactory2).createRenderer(null, null);
+
+  private readonly documentElement = inject(DOCUMENT).documentElement;
+
+  private readonly isWheelGestureActive = signal(false);
+
+  private readonly isKeyRepeatAbsorbed = signal(false);
+
   public observe(): void {
     const abortController = new AbortController();
     const listenerOptions: AddEventListenerOptions = {
@@ -84,11 +109,27 @@ export class PageEdgeGestureService {
       signal: abortController.signal
     };
 
-    const wheelGestures = WheelGestures({
-      preventWheelAction: false,
-      reverseSign: false
-    });
-    const removeWheelGestureListener = wheelGestures.on(
+    const removeWheelGestureBoundaryListener = this.wheelGestures.on(
+      EventName.Wheel,
+      ({ isStart, isEnding }: WheelEventState) => {
+        if (isStart) {
+          this.isWheelGestureActive.set(true);
+        }
+
+        if (isStart && this.gestureTailSource() === GestureTailSource.Touch) {
+          this.releaseGestureTail();
+          return;
+        }
+
+        if (!isEnding) {
+          return;
+        }
+
+        this.isWheelGestureActive.set(false);
+        this.releaseGestureTail();
+      }
+    );
+    const removeWheelGestureListener = this.wheelGestures.on(
       EventName.Wheel,
       ({ isStart, isEnding, axisDelta, axisVelocity, event }: WheelEventState) => {
         if (event.ctrlKey === true) {
@@ -131,7 +172,7 @@ export class PageEdgeGestureService {
         });
       }
     );
-    wheelGestures.observe(window);
+    this.wheelGestures.observe(window);
 
     window.addEventListener(
       EventName.Scroll,
@@ -195,6 +236,27 @@ export class PageEdgeGestureService {
         this.isMomentumScrollInput.set(true);
         const measurement = getScrollMeasurement();
         this.activeTouchIdentifier.set(startedTouch.identifier);
+        this.activeTouchAbortController()?.abort();
+        const activeTouchAbortController = new AbortController();
+        this.activeTouchAbortController.set(activeTouchAbortController);
+        const activeTouchListenerOptions: AddEventListenerOptions = {
+          passive: true,
+          signal: AbortSignal.any([abortController.signal, activeTouchAbortController.signal])
+        };
+        startedTouch.target.addEventListener(
+          EventName.TouchEnd,
+          (touchEndEvent: Event) => {
+            this.endTouch(touchEndEvent);
+          },
+          activeTouchListenerOptions
+        );
+        startedTouch.target.addEventListener(
+          EventName.TouchCancel,
+          (touchCancelEvent: Event) => {
+            this.endTouch(touchCancelEvent);
+          },
+          activeTouchListenerOptions
+        );
         this.touchEdgeAnchorY.set(isAtPageStart(measurement) || isAtPageEnd(measurement) ? startedTouch.clientY : null);
         this.isTouchPushConsumed.set(false);
         this.lastTouchSample.set({ clientY: startedTouch.clientY, timeStamp: event.timeStamp });
@@ -255,24 +317,11 @@ export class PageEdgeGestureService {
       },
       listenerOptions
     );
-    window.addEventListener(
-      EventName.TouchEnd,
-      (event: TouchEvent) => {
-        this.endTouch(event);
-      },
-      listenerOptions
-    );
-    window.addEventListener(
-      EventName.TouchCancel,
-      (event: TouchEvent) => {
-        this.endTouch(event);
-      },
-      listenerOptions
-    );
 
     window.addEventListener(
       EventName.PointerDown,
       (event: PointerEvent) => {
+        this.releaseGestureTail();
         if (event.pointerType === PointerType.Touch) {
           return;
         }
@@ -282,6 +331,23 @@ export class PageEdgeGestureService {
       listenerOptions
     );
 
+    window.addEventListener(
+      EventName.KeyDown,
+      (event: KeyboardEvent) => {
+        if (!event.repeat) {
+          this.isKeyRepeatAbsorbed.set(false);
+          this.releaseGestureTail();
+          return;
+        }
+
+        if (!this.isKeyRepeatAbsorbed() || !PAGE_DIRECTION_BY_KEY.has(event.key)) {
+          return;
+        }
+
+        event.preventDefault();
+      },
+      { signal: abortController.signal }
+    );
     window.addEventListener(
       EventName.KeyDown,
       (event: KeyboardEvent) => {
@@ -316,9 +382,11 @@ export class PageEdgeGestureService {
     );
 
     this.destroyRef.onDestroy(() => {
+      removeWheelGestureBoundaryListener();
       removeWheelGestureListener();
-      wheelGestures.disconnect();
+      this.wheelGestures.disconnect();
       abortController.abort();
+      this.releaseGestureTail();
       this.edgePushes.complete();
     });
   }
@@ -327,20 +395,54 @@ export class PageEdgeGestureService {
     this.isSuspended.set(true);
   }
 
+  public absorbGestureTail(): void {
+    this.isKeyRepeatAbsorbed.set(true);
+    if (this.isWheelGestureActive()) {
+      this.lockGestureTail(GestureTailSource.Wheel);
+      return;
+    }
+
+    if (this.activeTouchIdentifier() === null) {
+      return;
+    }
+
+    this.lockGestureTail(GestureTailSource.Touch);
+  }
+
+  public releaseGestureTail(): void {
+    if (this.gestureTailSource() === null) {
+      return;
+    }
+
+    this.gestureTailSource.set(null);
+    this.renderer.removeClass(this.documentElement, DocumentElementClass.GestureTailLock);
+  }
+
   public resume(): void {
     this.isSuspended.set(false);
     this.touchEdgeAnchorY.set(null);
     this.recentScrollSamples.set([]);
   }
 
-  private endTouch(event: TouchEvent): void {
+  private endTouch(event: Event): void {
+    if (!(event instanceof TouchEvent)) {
+      throw new Error(`Expected a touch end listener to receive a touch event, but got [${event.type}]`);
+    }
+
     if (this.getActiveTouch(event) === undefined) {
       return;
     }
 
+    this.activeTouchAbortController()?.abort();
+    this.activeTouchAbortController.set(null);
     this.activeTouchIdentifier.set(null);
     this.touchEdgeAnchorY.set(null);
     this.pageSlideService.release();
+  }
+
+  private lockGestureTail(source: GestureTailSource): void {
+    this.gestureTailSource.set(source);
+    this.renderer.addClass(this.documentElement, DocumentElementClass.GestureTailLock);
   }
 
   private getActiveTouch(event: TouchEvent): Touch | undefined {

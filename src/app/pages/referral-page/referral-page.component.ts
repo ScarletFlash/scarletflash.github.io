@@ -116,11 +116,19 @@ export class ReferralPageComponent {
 
   protected readonly selectedReferralCard = computed(() => getReferralCard(this.selectedReferral()));
 
+  private readonly requestedReferral = signal<Referral | null>(null);
+
+  private readonly urlReferral = computed(() => this.requestedReferral() ?? this.selectedReferral());
+
   private readonly settledReferral = signal(this.productReferral());
 
   protected readonly settledReferralCard = computed(() => getReferralCard(this.settledReferral()));
 
   private readonly isTurning = signal(false);
+
+  private readonly isRendered = signal(false);
+
+  private readonly isScrollSnapSuspended = signal(false);
 
   private readonly isSettling = signal(false);
 
@@ -136,30 +144,37 @@ export class ReferralPageComponent {
   constructor() {
     const destroyRef = inject(DestroyRef);
     const abortController = new AbortController();
+    this.pageEdgeGestureService.absorbGestureTail();
     destroyRef.onDestroy(() => {
       abortController.abort();
       this.scrollSettleDebouncer.cancel();
       this.removeScrollSnap();
       this.pageEdgeGestureService.resume();
+      this.pageEdgeGestureService.releaseGestureTail();
     });
 
     this.productReferralChanges.pipe(skip(1), takeUntilDestroyed()).subscribe((productReferral: Referral) => {
-      if (productReferral === this.synchronizingReferral()) {
+      if (productReferral === this.synchronizingReferral() || productReferral === this.urlReferral()) {
         return;
       }
 
-      this.settledReferral.set(productReferral);
-      if (productReferral === this.selectedReferral()) {
-        return;
-      }
-
-      this.scrollToStep(getStepIndex(productReferral));
+      this.scrollToReferral(productReferral);
     });
 
     effect(() => {
-      const settledReferral = this.settledReferral();
+      if (!this.isRendered() || this.isScrollSnapSuspended() || this.pageEdgeGestureService.isAbsorbingGestureTail()) {
+        this.removeScrollSnap();
+        return;
+      }
+
+      this.renderer.addClass(this.document.documentElement, DocumentElementClass.ScrollSnapAxis);
+      this.renderer.addClass(this.document.documentElement, DocumentElementClass.ScrollSnapStrictness);
+    });
+
+    effect(() => {
+      const urlReferral = this.urlReferral();
       if (
-        settledReferral === this.productReferral() ||
+        urlReferral === this.productReferral() ||
         this.pageSlideService.isSliding() ||
         this.router.currentNavigation() !== null
       ) {
@@ -167,9 +182,9 @@ export class ReferralPageComponent {
       }
 
       untracked(() => {
-        this.synchronizingReferral.set(settledReferral);
+        this.synchronizingReferral.set(urlReferral);
         this.router
-          .navigate([settledReferral], {
+          .navigate([urlReferral], {
             relativeTo: this.activatedRoute,
             replaceUrl: true,
             queryParamsHandling: 'preserve',
@@ -213,7 +228,7 @@ export class ReferralPageComponent {
         behavior: 'instant'
       });
       this.measureScrollProgress();
-      this.addScrollSnap();
+      this.isRendered.set(true);
     });
   }
 
@@ -224,6 +239,7 @@ export class ReferralPageComponent {
   protected turn(progressDelta: number): void {
     if (!this.isTurning()) {
       this.isTurning.set(true);
+      this.isScrollSnapSuspended.set(true);
       this.removeScrollSnap();
     }
 
@@ -233,7 +249,7 @@ export class ReferralPageComponent {
   protected endTurn(): void {
     if (this.isTurning()) {
       this.isTurning.set(false);
-      this.scrollToStep(getStepIndex(this.selectedReferral()));
+      this.scrollToReferral(this.selectedReferral());
       return;
     }
 
@@ -245,11 +261,8 @@ export class ReferralPageComponent {
   }
 
   protected scrollToReferral(referral: Referral): void {
-    this.scrollToStep(getStepIndex(referral));
-  }
-
-  private scrollToStep(stepIndex: number): void {
-    const top = Math.min(stepIndex * this.getStepHeight(), getScrollMeasurement().maximumScrollPosition);
+    const top = Math.min(getStepIndex(referral) * this.getStepHeight(), getScrollMeasurement().maximumScrollPosition);
+    this.requestedReferral.set(referral);
     this.pageEdgeGestureService.suspend();
     this.isSettling.set(true);
     window.scrollTo({ top, behavior: getReducedMotionMediaQueryList().matches ? 'instant' : 'smooth' });
@@ -267,7 +280,8 @@ export class ReferralPageComponent {
 
     if (this.isSettling()) {
       this.isSettling.set(false);
-      this.addScrollSnap();
+      this.requestedReferral.set(null);
+      this.isScrollSnapSuspended.set(false);
       this.pageEdgeGestureService.resume();
     }
 
@@ -285,11 +299,6 @@ export class ReferralPageComponent {
     }
 
     return firstStep.nativeElement.offsetHeight;
-  }
-
-  private addScrollSnap(): void {
-    this.renderer.addClass(this.document.documentElement, DocumentElementClass.ScrollSnapAxis);
-    this.renderer.addClass(this.document.documentElement, DocumentElementClass.ScrollSnapStrictness);
   }
 
   private removeScrollSnap(): void {
