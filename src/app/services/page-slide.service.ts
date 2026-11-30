@@ -1,5 +1,6 @@
 import { RendererFactory2, RendererStyleFlags2, Service, computed, inject, signal } from '@angular/core';
 import { Router, type ViewTransitionInfo } from '@angular/router';
+import { Debouncer } from '@tanstack/pacer';
 import {
   animate,
   millisecondsToSeconds,
@@ -150,7 +151,12 @@ export class PageSlideService {
 
   private readonly isSlideFinishing = signal(false);
 
-  private readonly releaseIdleTimeoutIdentifier = signal<number | null>(null);
+  private readonly releaseIdleDebouncer = new Debouncer(
+    () => {
+      this.release();
+    },
+    { wait: RELEASE_IDLE_MILLISECONDS }
+  );
 
   private readonly pageContentElement = signal<Element | null>(null);
 
@@ -183,11 +189,11 @@ export class PageSlideService {
     const targetProgress = Math.min(baseProgress + progressDelta, FULL_PROGRESS);
     this.isSlideReleased.set(false);
     this.targetProgress.set(targetProgress);
-    this.restartReleaseIdleTimeout();
+    this.releaseIdleDebouncer.maybeExecute();
 
     if (targetProgress === FULL_PROGRESS) {
       this.isSlideFinishing.set(true);
-      this.clearReleaseIdleTimeout();
+      this.releaseIdleDebouncer.cancel();
       const slideLength = Math.abs(drivenSlide.slideDistance);
       const remainingDistance = (FULL_PROGRESS - drivenSlide.progress.get()) * slideLength;
       const velocityPixelsPerMillisecond = this.getProgressVelocityPixelsPerMillisecond(drivenSlide);
@@ -227,7 +233,7 @@ export class PageSlideService {
       return;
     }
 
-    this.clearReleaseIdleTimeout();
+    this.releaseIdleDebouncer.cancel();
     this.isSlideReleased.set(true);
     if (this.slideAnimations() === null) {
       return;
@@ -341,7 +347,7 @@ export class PageSlideService {
       initialVelocityPixelsPerMillisecond: navigationInformation.velocityPixelsPerMillisecond ?? NO_VELOCITY
     };
     this.progressAnimation()?.stop();
-    this.clearReleaseIdleTimeout();
+    this.releaseIdleDebouncer.cancel();
     this.drivenSlide.set(drivenSlide);
     this.slideAnimations.set(null);
     this.targetProgress.set(NO_PROGRESS);
@@ -360,7 +366,7 @@ export class PageSlideService {
     });
     this.isSlideReleased.set(!navigationInformation.isGestureDriven);
     if (navigationInformation.isGestureDriven) {
-      this.restartReleaseIdleTimeout();
+      this.releaseIdleDebouncer.maybeExecute();
     }
 
     const finish = (): void => {
@@ -573,7 +579,7 @@ export class PageSlideService {
   }
 
   private completeSlide(): void {
-    this.clearReleaseIdleTimeout();
+    this.releaseIdleDebouncer.cancel();
     this.isSlideCompleted.set(true);
     const slideAnimations = this.slideAnimations();
     if (slideAnimations === null) {
@@ -595,26 +601,6 @@ export class PageSlideService {
       });
   }
 
-  private restartReleaseIdleTimeout(): void {
-    this.clearReleaseIdleTimeout();
-    this.releaseIdleTimeoutIdentifier.set(
-      window.setTimeout(() => {
-        this.releaseIdleTimeoutIdentifier.set(null);
-        this.release();
-      }, RELEASE_IDLE_MILLISECONDS)
-    );
-  }
-
-  private clearReleaseIdleTimeout(): void {
-    const releaseIdleTimeoutIdentifier = this.releaseIdleTimeoutIdentifier();
-    if (releaseIdleTimeoutIdentifier === null) {
-      return;
-    }
-
-    window.clearTimeout(releaseIdleTimeoutIdentifier);
-    this.releaseIdleTimeoutIdentifier.set(null);
-  }
-
   private unnameExitElements(namedExits: readonly NamedExit[]): void {
     namedExits
       .flatMap((namedExit: NamedExit) => namedExit.preparation.elements)
@@ -629,7 +615,7 @@ export class PageSlideService {
     }
 
     this.progressAnimation()?.stop();
-    this.clearReleaseIdleTimeout();
+    this.releaseIdleDebouncer.cancel();
     this.drivenSlide.set(null);
     this.slideAnimations.set(null);
     this.progressAnimation.set(null);

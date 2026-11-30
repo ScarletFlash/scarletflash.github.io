@@ -40,7 +40,7 @@ interface TextRouletteItem {
   imports: [TextRouletteAnimatedItemComponent]
 })
 export class TextRouletteComponent {
-  private valueUpdateIntervalId = NaN;
+  private valueUpdateIntervalIdentifier = NaN;
 
   private rotationCount = 0;
 
@@ -115,18 +115,18 @@ export class TextRouletteComponent {
       );
 
       this.rotateValues();
-      this.valueUpdateIntervalId = window.setInterval(() => {
+      this.valueUpdateIntervalIdentifier = window.setInterval(() => {
         this.rotateValues();
       }, swapFrequencyMilliseconds);
 
       destroyRef.onDestroy(() => {
         unlistenFromSelectionChanges();
-        if (Number.isNaN(this.valueUpdateIntervalId)) {
+        if (Number.isNaN(this.valueUpdateIntervalIdentifier)) {
           return;
         }
 
-        window.clearInterval(this.valueUpdateIntervalId);
-        this.valueUpdateIntervalId = NaN;
+        window.clearInterval(this.valueUpdateIntervalIdentifier);
+        this.valueUpdateIntervalIdentifier = NaN;
       });
     });
   }

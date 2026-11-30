@@ -23,6 +23,7 @@ import {
   WebGPURenderer,
   type RenderTargetOptions
 } from 'three/webgpu';
+import { PRIMARY_POINTER_BUTTON } from '../../../declarations/constants/primary-pointer-button';
 import { EventName } from '../../../declarations/enums/event-name.enum';
 import { PointerType } from '../../../declarations/enums/pointer-type.enum';
 import { type BackgroundPlaneState } from '../../../declarations/interfaces/background-plane-state.interface';
@@ -61,7 +62,6 @@ const TILT_SPRING_DAMPING = 14;
 const TILT_SPRING_MASS = 1;
 const NO_POINTER_RELEASE_TIME_STAMP = Infinity;
 const NO_PRESS_START_TIME_STAMP = Infinity;
-const PRIMARY_BUTTON = 0;
 const NO_PRESS_DURATION_MILLISECONDS = 0;
 const CHARGE_EASING = cubicBezier(0.25, 1, 0.5, 1);
 const NO_DENT_STRENGTH = 0;
@@ -362,7 +362,7 @@ export class BackgroundScene {
     window.addEventListener(
       EventName.PointerDown,
       (event: PointerEvent) => {
-        if (!event.isPrimary || event.button !== PRIMARY_BUTTON) {
+        if (!event.isPrimary || event.button !== PRIMARY_POINTER_BUTTON) {
           return;
         }
 

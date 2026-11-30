@@ -1,7 +1,10 @@
 import { inject } from '@angular/core';
 import { Router, type Route, type Routes, type UrlSegment } from '@angular/router';
+import { EMPTY_ROUTE_PATH } from '../../../declarations/constants/empty-route-path';
+import { FIRST_REFERRAL_INDEX } from '../../../declarations/constants/first-referral-index';
+import { LAST_REFERRAL_INDEX } from '../../../declarations/constants/last-referral-index';
 import { PRODUCT_ROUTE_PATH_SEGMENT } from '../../../declarations/constants/product-route-path-segment';
-import { REFERRAL_CARD_BY_REFERRAL } from '../../../declarations/constants/referral-card-by-referral';
+import { REFERRALS } from '../../../declarations/constants/referrals';
 import { BackgroundMotion } from '../../../declarations/enums/background-motion.enum';
 import { PageDirection } from '../../../declarations/enums/page-direction.enum';
 import { PagePath } from '../../../declarations/enums/page-path.enum';
@@ -14,8 +17,6 @@ import type * as FirstScreenPageComponentModule from '../first-screen-page/first
 import type * as ReferralPageComponentModule from '../referral-page/referral-page.component';
 import { HomeComponent } from './home.component';
 
-const FIRST_REFERRAL_INDEX = 0;
-const LAST_REFERRAL_INDEX = -1;
 const PRODUCT_SEGMENT_INDEX = 0;
 
 // import type * as BimeisterPageComponentModule from '../bimeister-page/bimeister-page.component';
@@ -23,7 +24,7 @@ const PRODUCT_SEGMENT_INDEX = 0;
 
 export const homeRoutes: Routes = [
   {
-    path: '',
+    path: EMPTY_ROUTE_PATH,
     component: HomeComponent,
     data: { [RouteDataKey.IsPageSequence]: true },
     children: [
@@ -63,7 +64,7 @@ export const homeRoutes: Routes = [
         data: { [RouteDataKey.BackgroundMotion]: BackgroundMotion.Static },
         children: [
           {
-            path: '',
+            path: EMPTY_ROUTE_PATH,
             pathMatch: 'full',
             redirectTo: (): Referral => {
               const navigationInformation = getPageNavigationInformation(
@@ -71,7 +72,7 @@ export const homeRoutes: Routes = [
               );
 
               return validateReferral.assert(
-                Array.from(REFERRAL_CARD_BY_REFERRAL.keys()).at(
+                REFERRALS.at(
                   navigationInformation?.direction === PageDirection.Previous
                     ? LAST_REFERRAL_INDEX
                     : FIRST_REFERRAL_INDEX

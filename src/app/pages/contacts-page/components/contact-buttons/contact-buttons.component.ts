@@ -30,6 +30,7 @@ import {
   type BezierDefinition,
   type DynamicOption
 } from 'motion';
+import { CENTRE_RATIO } from '../../../../../declarations/constants/centre-ratio';
 import { CSS_VALUE_SEPARATOR } from '../../../../../declarations/constants/css-value-separator';
 import { EASE_OUT_CUBIC } from '../../../../../declarations/constants/ease-out-cubic';
 import { ZERO_LENGTH } from '../../../../../declarations/constants/zero-length';
@@ -48,7 +49,6 @@ const MINIMUM_MULTI_COLUMN_VIEWPORT_WIDTH_PIXELS = 534;
 const ROW_BUTTON_WIDTH_FACTOR = 1.5;
 const EXIT_EASING: BezierDefinition = [0.32, 0, 0.67, 0];
 const FULL_TIME_SCALE = 1;
-const CENTRE_RATIO = 0.5;
 const ENTRANCE_DURATION_SECONDS = 0.45;
 const ENTRANCE_DELAY_INTERVAL_SECONDS = 0.075;
 const ENTRANCE_DEPTH_PIXELS = -240;
