@@ -1,3 +1,31 @@
-<section class="flex min-h-svh items-center justify-center p-16">
-  <h2 class="text-4xl">{{ referralCard()?.name }}</h2>
+<section class="sticky top-0 -mb-[100dvh] h-dvh overflow-clip">
+  <app-referral-ring
+    class="absolute top-1/2 right-[calc(100%*5/6)] -translate-y-1/2"
+    [progress]="scrollProgress()"
+    [selectedReferral]="selectedReferral()"
+    (turnStart)="startTurn()"
+    (turn)="turn($event)"
+    (turnEnd)="endTurn()"
+    (productFocus)="scrollToReferral($event)"
+  />
+
+  <app-referral-information
+    class="absolute top-1/2 right-4 left-[calc(100%/6+--spacing(20))] -translate-y-1/2 md:right-16"
+    [referralCard]="selectedReferralCard()"
+  />
+
+  <p
+    class="sr-only"
+    aria-live="polite"
+  >
+    {{ settledReferralCard().name }}
+  </p>
 </section>
+
+@for (referral of referrals; track referral) {
+  <section
+    #step
+    class="h-svh snap-start last:h-dvh"
+    aria-hidden="true"
+  ></section>
+}

@@ -1,0 +1,38 @@
+<ul
+  class="absolute inset-0 rounded-full border-2 border-white"
+  aria-label="Referral products"
+  [style.rotate.deg]="rotationDegrees()"
+>
+  @for (ringProduct of ringProducts; track ringProduct.referral) {
+    <li
+      class="pointer-events-none absolute inset-0"
+      [style.rotate.deg]="ringProduct.angleDegrees"
+    >
+      <a
+        class="pointer-events-auto absolute top-1/2 left-full flex size-16 -translate-1/2 items-center justify-center rounded-full border-2 border-white bg-black outline-offset-4 outline-accent focus-visible:outline-2"
+        draggable="false"
+        queryParamsHandling="preserve"
+        [routerLink]="[ringProduct.referral]"
+        [replaceUrl]="true"
+        [preserveFragment]="true"
+        [attr.aria-current]="ringProduct.referral === selectedReferral() ? 'page' : null"
+        (focus)="focusProduct(ringProduct.referral)"
+      >
+        <img
+          class="pointer-events-none invert"
+          draggable="false"
+          width="32"
+          height="32"
+          priority
+          [ngSrc]="ringProduct.card.iconSrc"
+          [alt]="ringProduct.card.name"
+        />
+      </a>
+    </li>
+  }
+</ul>
+
+<section
+  class="pointer-events-none absolute top-1/2 left-[calc(100%+--spacing(10))] size-4 -translate-y-1/2 bg-white [clip-path:polygon(0_50%,100%_0,100%_100%)]"
+  aria-hidden="true"
+></section>

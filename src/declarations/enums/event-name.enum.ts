@@ -13,6 +13,7 @@ export const enum EventName {
   PointerUp = 'pointerup',
   PointerCancel = 'pointercancel',
   KeyDown = 'keydown',
+  Click = 'click',
   Blur = 'blur',
   SelectionChange = 'selectionchange'
 }
