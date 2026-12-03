@@ -46,7 +46,8 @@ import { ContactButtonComponent } from '../../../../components/contact-button/co
 import { PageSlideService } from '../../../../services/page-slide.service';
 
 const SINGLE_COLUMN_COUNT = 1;
-const MINIMUM_MULTI_COLUMN_VIEWPORT_WIDTH_PIXELS = 534;
+const COLUMN_LIMIT_PROPERTY = '--contact-column-limit';
+const DECIMAL_RADIX = 10;
 const ROW_BUTTON_WIDTH_FACTOR = 1.5;
 const EXIT_EASING: BezierDefinition = [0.32, 0, 0.67, 0];
 const FULL_TIME_SCALE = 1;
@@ -364,11 +365,9 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
       this.buttons().map((button: ContactButtonComponent) => button.getNaturalWidth())
     );
     const defaultView = getDefaultView(this.document);
-    if (defaultView.innerWidth < MINIMUM_MULTI_COLUMN_VIEWPORT_WIDTH_PIXELS) {
-      return { columnCount: SINGLE_COLUMN_COUNT, naturalWidth };
-    }
-
-    const columnGap = Number.parseFloat(defaultView.getComputedStyle(this.list().nativeElement).columnGap);
+    const listStyle = defaultView.getComputedStyle(this.list().nativeElement);
+    const columnLimit = Number.parseInt(listStyle.getPropertyValue(COLUMN_LIMIT_PROPERTY), DECIMAL_RADIX);
+    const columnGap = Number.parseFloat(listStyle.columnGap);
     const availableWidth = Number.parseFloat(
       defaultView.getComputedStyle(this.componentElementRef.nativeElement).width
     );
@@ -380,6 +379,7 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
             candidateColumnCount === itemCount ? naturalWidth * ROW_BUTTON_WIDTH_FACTOR : naturalWidth;
 
           return (
+            !(candidateColumnCount > columnLimit) &&
             itemCount % candidateColumnCount === 0 &&
             candidateColumnCount * (columnWidth + columnGap) - columnGap <= availableWidth
           );
