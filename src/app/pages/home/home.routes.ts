@@ -5,11 +5,14 @@ import { FIRST_REFERRAL_INDEX } from '../../../declarations/constants/first-refe
 import { LAST_REFERRAL_INDEX } from '../../../declarations/constants/last-referral-index';
 import { PRODUCT_ROUTE_PATH_SEGMENT } from '../../../declarations/constants/product-route-path-segment';
 import { REFERRALS } from '../../../declarations/constants/referrals';
+import { BackgroundGrid } from '../../../declarations/enums/background-grid.enum';
 import { BackgroundMotion } from '../../../declarations/enums/background-motion.enum';
 import { PageDirection } from '../../../declarations/enums/page-direction.enum';
+import { PageEdge } from '../../../declarations/enums/page-edge.enum';
 import { PagePath } from '../../../declarations/enums/page-path.enum';
 import { type Referral } from '../../../declarations/enums/referral.enum';
 import { RouteDataKey } from '../../../declarations/enums/route-data-key.enum';
+import { type PageBackground } from '../../../declarations/interfaces/page-background.interface';
 import { validateReferral } from '../../../declarations/validators/validate-referral.validator';
 import { getPageNavigationInformation } from '../../../utilities/get-page-navigation-information.utility';
 import type * as ContactsPageComponentModule from '../contacts-page/contacts-page.component';
@@ -34,7 +37,13 @@ export const homeRoutes: Routes = [
           import('../first-screen-page/first-screen-page.component').then(
             ({ FirstScreenPageComponent }: typeof FirstScreenPageComponentModule) => FirstScreenPageComponent
           ),
-        data: { [RouteDataKey.BackgroundMotion]: BackgroundMotion.Opening }
+        data: {
+          [RouteDataKey.Background]: {
+            motion: BackgroundMotion.Opening,
+            grid: BackgroundGrid.Lines
+          } satisfies PageBackground,
+          [RouteDataKey.RestingEdge]: PageEdge.Start
+        }
       },
       // {
       //   path: 'experience/sibe',
@@ -43,7 +52,10 @@ export const homeRoutes: Routes = [
       //     import('../sibe-page/sibe-page.component').then(
       //       ({ SibePageComponent }: typeof SibePageComponentModule) => SibePageComponent
       //     ),
-      //   data: { [RouteDataKey.BackgroundMotion]: BackgroundMotion.Content }
+      //   data: {
+      //     [RouteDataKey.Background]: { motion: BackgroundMotion.Content, grid: BackgroundGrid.Crossings } satisfies PageBackground,
+      //     [RouteDataKey.RestingEdge]: PageEdge.Start
+      //   }
       // },
       // {
       //   path: 'experience/bimeister',
@@ -52,7 +64,10 @@ export const homeRoutes: Routes = [
       //     import('../bimeister-page/bimeister-page.component').then(
       //       ({ BimeisterPageComponent }: typeof BimeisterPageComponentModule) => BimeisterPageComponent
       //     ),
-      //   data: { [RouteDataKey.BackgroundMotion]: BackgroundMotion.Content }
+      //   data: {
+      //     [RouteDataKey.Background]: { motion: BackgroundMotion.Content, grid: BackgroundGrid.Crossings } satisfies PageBackground,
+      //     [RouteDataKey.RestingEdge]: PageEdge.Start
+      //   }
       // },
       {
         path: PagePath.Referral,
@@ -61,7 +76,13 @@ export const homeRoutes: Routes = [
           import('../referral-page/referral-page.component').then(
             ({ ReferralPageComponent }: typeof ReferralPageComponentModule) => ReferralPageComponent
           ),
-        data: { [RouteDataKey.BackgroundMotion]: BackgroundMotion.Content },
+        data: {
+          [RouteDataKey.Background]: {
+            motion: BackgroundMotion.Content,
+            grid: BackgroundGrid.Crossings
+          } satisfies PageBackground,
+          [RouteDataKey.RestingEdge]: PageEdge.Start
+        },
         children: [
           {
             path: EMPTY_ROUTE_PATH,
@@ -97,7 +118,13 @@ export const homeRoutes: Routes = [
           import('../contacts-page/contacts-page.component').then(
             ({ ContactsPageComponent }: typeof ContactsPageComponentModule) => ContactsPageComponent
           ),
-        data: { [RouteDataKey.BackgroundMotion]: BackgroundMotion.Closing }
+        data: {
+          [RouteDataKey.Background]: {
+            motion: BackgroundMotion.Closing,
+            grid: BackgroundGrid.Lines
+          } satisfies PageBackground,
+          [RouteDataKey.RestingEdge]: PageEdge.End
+        }
       }
     ]
   }

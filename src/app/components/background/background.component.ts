@@ -13,6 +13,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { animationFrames, from, switchMap } from 'rxjs';
+import { type BackgroundState } from '../../../declarations/interfaces/background-state.interface';
 import { BackgroundScene } from './background-scene';
 
 const enum AttributeName {
@@ -59,13 +60,7 @@ interface InjectPercentAttributeParameters {
   encapsulation: ViewEncapsulation.None
 })
 export class BackgroundComponent {
-  public readonly tilt = input.required<Signal<number>>();
-
-  public readonly autoMovementSpeedFactor = input.required<Signal<number>>();
-
-  public readonly contentScrollDistance = input.required<Signal<number>>();
-
-  public readonly lineReduction = input.required<Signal<number>>();
+  public readonly state = input.required<Signal<BackgroundState>>();
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
 
@@ -148,8 +143,7 @@ export class BackgroundComponent {
         cellDentShading,
         cellGlowHeightFraction,
         cellGlowLeanDegrees,
-        initialTargetTilt: this.tilt()(),
-        initialTargetLineReduction: this.lineReduction()(),
+        initialState: this.state()(),
         errorHandler
       });
 
@@ -160,13 +154,7 @@ export class BackgroundComponent {
         )
         .subscribe({
           next: (animationFrame: AnimationFrame) => {
-            backgroundScene.renderFrame({
-              timeStamp: animationFrame.timestamp,
-              targetTilt: this.tilt()(),
-              autoMovementSpeedFactor: this.autoMovementSpeedFactor()(),
-              contentScrollDistance: this.contentScrollDistance()(),
-              targetLineReduction: this.lineReduction()()
-            });
+            backgroundScene.renderFrame({ ...this.state()(), timeStamp: animationFrame.timestamp });
           },
           error: (error: unknown) => {
             errorHandler.handleError(error);

@@ -1,33 +1,25 @@
 import { DOCUMENT, DestroyRef, Service, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, EventType, Router, type Event, type Route } from '@angular/router';
-import { type } from 'arktype';
-import { distinctUntilChanged, filter, map, share } from 'rxjs';
+import { Subject, distinctUntilChanged, filter, map } from 'rxjs';
 import { PAGE_START_SCROLL_POSITION } from '../../declarations/constants/page-start-scroll-position';
-import { BackgroundMotion } from '../../declarations/enums/background-motion.enum';
 import { EventName } from '../../declarations/enums/event-name.enum';
 import { PageDirection } from '../../declarations/enums/page-direction.enum';
 import { PageEdge } from '../../declarations/enums/page-edge.enum';
 import { RouteDataKey } from '../../declarations/enums/route-data-key.enum';
+import { type PageArrival } from '../../declarations/interfaces/page-arrival.interface';
 import { type ScrollMeasurement } from '../../declarations/interfaces/scroll-measurement.interface';
+import { validatePageEdge } from '../../declarations/validators/validate-page-edge.validator';
 import { getClampedValue } from '../../utilities/get-clamped-value.utility';
 import { getDefaultView } from '../../utilities/get-default-view.utility';
 import { getPageNavigationInformation } from '../../utilities/get-page-navigation-information.utility';
-import { getPageSlideDistance } from '../../utilities/get-page-slide-distance.utility';
 import { getScrollMeasurement } from '../../utilities/get-scroll-measurement.utility';
 import { getScrollingElement } from '../../utilities/get-scrolling-element.utility';
 import { isAtPageEnd } from '../../utilities/is-at-page-end.utility';
 
 const MINIMUM_PROGRESS = 0;
 const MAXIMUM_PROGRESS = 1;
-const FLOOR_TILT = 1;
-const FULL_AUTO_MOVEMENT_SPEED_FACTOR = 1;
-const NO_CONTENT_SCROLL_DISTANCE = 0;
-const NO_PAGE_SLIDE_DISTANCE = 0;
-const NO_LINE_REDUCTION = 0;
-const FULL_LINE_REDUCTION = 1;
-
-const validateBackgroundMotion = type.valueOf(BackgroundMotion);
+const NO_SCROLL_DISTANCE = 0;
 
 @Service({ autoProvided: false })
 export class ScrollStateService {
@@ -43,20 +35,17 @@ export class ScrollStateService {
 
   public readonly pageRoute = this.writablePageRoute.asReadonly();
 
-  public readonly pageRouteChanges = this.router.events.pipe(
-    filter((event: Event) => event.type === EventType.NavigationEnd),
-    map(() => this.getPageRoute()),
-    distinctUntilChanged(),
-    share()
-  );
+  private readonly pageArrivalEvents = new Subject<PageArrival>();
+
+  public readonly pageArrivals = this.pageArrivalEvents.asObservable();
 
   private readonly measurement = signal<ScrollMeasurement | null>(null);
 
-  private readonly backgroundMotion = signal(this.getPageBackgroundMotion());
-
   private readonly navigationDirection = signal<PageDirection | null>(null);
 
-  private readonly landingContentScrollDistance = signal(NO_CONTENT_SCROLL_DISTANCE);
+  private readonly restingEdge = computed(() =>
+    validatePageEdge.assert(this.pageRoute().data?.[RouteDataKey.RestingEdge])
+  );
 
   public readonly landingEdge = computed(() => {
     const navigationDirection = this.navigationDirection();
@@ -64,7 +53,7 @@ export class ScrollStateService {
       return navigationDirection === PageDirection.Previous ? PageEdge.End : PageEdge.Start;
     }
 
-    return this.backgroundMotion() === BackgroundMotion.Closing ? PageEdge.End : PageEdge.Start;
+    return this.restingEdge();
   });
 
   private readonly observedMeasurement = computed(() => {
@@ -80,7 +69,7 @@ export class ScrollStateService {
     this.landingEdge() === PageEdge.End ? this.observedMeasurement().maximumScrollPosition : PAGE_START_SCROLL_POSITION
   );
 
-  private readonly pageScrollProgress = computed(() => {
+  public readonly pageScrollProgress = computed(() => {
     const measurement = this.observedMeasurement();
     if (isAtPageEnd(measurement)) {
       return MAXIMUM_PROGRESS;
@@ -93,54 +82,36 @@ export class ScrollStateService {
     });
   });
 
-  private readonly openingTiltProgress = computed(() =>
-    this.backgroundMotion() === BackgroundMotion.Opening ? this.pageScrollProgress() : MAXIMUM_PROGRESS
-  );
-
-  private readonly closingTiltProgress = computed(() =>
-    this.backgroundMotion() === BackgroundMotion.Closing ? this.pageScrollProgress() : MINIMUM_PROGRESS
-  );
-
-  public readonly tilt = computed(() => FLOOR_TILT - this.openingTiltProgress() - this.closingTiltProgress());
-
-  public readonly autoMovementSpeedFactor = computed(
-    () => FULL_AUTO_MOVEMENT_SPEED_FACTOR - this.openingTiltProgress()
-  );
-
-  public readonly lineReduction = computed(() =>
-    this.backgroundMotion() === BackgroundMotion.Content ? FULL_LINE_REDUCTION : NO_LINE_REDUCTION
-  );
-
-  public readonly contentScrollDistanceAfterAlignment = computed(
-    () =>
-      this.landingContentScrollDistance() +
-      (this.backgroundMotion() === BackgroundMotion.Content
-        ? this.observedMeasurement().scrollPosition - this.landingScrollPosition()
-        : NO_CONTENT_SCROLL_DISTANCE)
+  public readonly scrollDistanceFromLanding = computed(
+    () => this.observedMeasurement().scrollPosition - this.landingScrollPosition()
   );
 
   constructor() {
-    this.pageRouteChanges.pipe(takeUntilDestroyed()).subscribe((pageRoute: Route) => {
-      this.writablePageRoute.set(pageRoute);
-      const navigationInformation = getPageNavigationInformation(this.router.currentNavigation()?.extras.info);
-      const measurement = this.measurement();
+    this.router.events
+      .pipe(
+        filter((event: Event) => event.type === EventType.NavigationEnd),
+        map(() => this.getPageRoute()),
+        distinctUntilChanged(),
+        takeUntilDestroyed()
+      )
+      .subscribe((pageRoute: Route) => {
+        const measurement = this.measurement();
+        const departureScrollDistance = measurement === null ? NO_SCROLL_DISTANCE : this.scrollDistanceFromLanding();
+        const direction = getPageNavigationInformation(this.router.currentNavigation()?.extras.info)?.direction ?? null;
 
-      this.landingContentScrollDistance.set(
-        (measurement === null ? NO_CONTENT_SCROLL_DISTANCE : this.contentScrollDistanceAfterAlignment()) +
-          (navigationInformation === null
-            ? NO_PAGE_SLIDE_DISTANCE
-            : getPageSlideDistance({ direction: navigationInformation.direction, document: this.document }))
-      );
-      this.backgroundMotion.set(this.getPageBackgroundMotion());
-      this.navigationDirection.set(navigationInformation?.direction ?? null);
-      if (measurement === null) {
-        return;
-      }
+        this.writablePageRoute.set(pageRoute);
+        this.navigationDirection.set(direction);
+        if (measurement !== null) {
+          this.measurement.set({
+            scrollPosition: this.landingScrollPosition(),
+            maximumScrollPosition: measurement.maximumScrollPosition
+          });
+        }
 
-      this.measurement.set({
-        scrollPosition: this.landingScrollPosition(),
-        maximumScrollPosition: measurement.maximumScrollPosition
+        this.pageArrivalEvents.next({ pageRoute, direction, departureScrollDistance });
       });
+    this.destroyRef.onDestroy(() => {
+      this.pageArrivalEvents.complete();
     });
   }
 
@@ -204,11 +175,5 @@ export class ScrollStateService {
     }
 
     return pageRoute;
-  }
-
-  private getPageBackgroundMotion(): BackgroundMotion {
-    const backgroundMotion: unknown = this.activatedRoute.snapshot.firstChild?.data[RouteDataKey.BackgroundMotion];
-
-    return validateBackgroundMotion.assert(backgroundMotion);
   }
 }

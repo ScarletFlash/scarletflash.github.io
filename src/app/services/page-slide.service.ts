@@ -57,7 +57,7 @@ const NO_SPRING_ELASTICITY = 0;
 const RELEASE_IDLE_MILLISECONDS = 120;
 const NO_PROGRESS = 0;
 const FULL_PROGRESS = 1;
-const NO_GRID_SLIDE_OFFSET = 0;
+const NO_REMAINING_SLIDE_DISTANCE = 0;
 const NO_SLIDE_SHIFT = 0;
 const NONE_KEYWORD = 'none';
 const RUNNING_PLAY_STATE: AnimationPlayState = 'running';
@@ -176,9 +176,9 @@ export class PageSlideService {
 
   public readonly isSliding = computed(() => this.runningTransition() !== null);
 
-  private readonly writableGridSlideOffset = signal(NO_GRID_SLIDE_OFFSET);
+  private readonly writableRemainingSlideDistance = signal(NO_REMAINING_SLIDE_DISTANCE);
 
-  public readonly gridSlideOffset = this.writableGridSlideOffset.asReadonly();
+  public readonly remainingSlideDistance = this.writableRemainingSlideDistance.asReadonly();
 
   private readonly writableLandingVelocityPixelsPerMillisecond = signal(NO_VELOCITY);
 
@@ -456,7 +456,7 @@ export class PageSlideService {
     this.isSlideFinishing.set(false);
     this.runningTransition.set(transition);
     this.renderer.addClass(this.document.documentElement, DocumentElementClass.ScrollLock);
-    this.writableGridSlideOffset.set(slideDistance);
+    this.writableRemainingSlideDistance.set(slideDistance);
     drivenSlide.progress.on(EventName.Change, (progress: number) => {
       if (this.drivenSlide() !== drivenSlide) {
         return;
@@ -671,7 +671,7 @@ export class PageSlideService {
       return;
     }
 
-    this.writableGridSlideOffset.set(drivenSlide.slideDistance * (FULL_PROGRESS - progress));
+    this.writableRemainingSlideDistance.set(drivenSlide.slideDistance * (FULL_PROGRESS - progress));
     if (slideAnimations === null) {
       return;
     }
@@ -764,7 +764,7 @@ export class PageSlideService {
     this.isSlideReleased.set(false);
     this.isSlideCompleted.set(false);
     this.isSlideFinishing.set(false);
-    this.writableGridSlideOffset.set(NO_GRID_SLIDE_OFFSET);
+    this.writableRemainingSlideDistance.set(NO_REMAINING_SLIDE_DISTANCE);
     this.renderer.removeClass(this.document.documentElement, DocumentElementClass.ScrollLock);
     this.runningTransition.set(null);
     this.unnameElements(Array.from(this.glassSurfaces));

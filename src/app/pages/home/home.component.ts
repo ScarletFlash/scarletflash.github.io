@@ -23,6 +23,7 @@ import { type PageNavigationInformation } from '../../../declarations/interfaces
 import { getDefaultView } from '../../../utilities/get-default-view.utility';
 import { getNeighbourPageRoute } from '../../../utilities/get-neighbour-page-route.utility';
 import { BackgroundComponent } from '../../components/background/background.component';
+import { BackgroundStateService } from '../../services/background-state.service';
 import { PageEdgeGestureService } from '../../services/page-edge-gesture.service';
 import { PageSlideService } from '../../services/page-slide.service';
 import { ScrollStateService } from '../../services/scroll-state.service';
@@ -38,7 +39,7 @@ const enum RevealPhase {
 @Component({
   selector: 'app-home',
   imports: [RouterOutlet, BackgroundComponent],
-  providers: [ScrollStateService, PageEdgeGestureService],
+  providers: [ScrollStateService, BackgroundStateService, PageEdgeGestureService],
   templateUrl: './home.component.html',
   encapsulation: ViewEncapsulation.None
 })
@@ -53,7 +54,9 @@ export class HomeComponent {
 
   private readonly router = inject(Router);
 
-  protected readonly scrollStateService = inject(ScrollStateService);
+  private readonly scrollStateService = inject(ScrollStateService);
+
+  protected readonly backgroundStateService = inject(BackgroundStateService);
 
   private readonly pageEdgeGestureService = inject(PageEdgeGestureService);
 
@@ -79,10 +82,6 @@ export class HomeComponent {
 
   protected readonly isPageLeaving = signal(false);
 
-  protected readonly slidingContentScrollDistance = computed(
-    () => this.scrollStateService.contentScrollDistanceAfterAlignment() - this.pageSlideService.gridSlideOffset()
-  );
-
   constructor() {
     const renderer = inject(Renderer2);
     const documentElement = this.document.documentElement;
@@ -91,7 +90,7 @@ export class HomeComponent {
       renderer.removeClass(documentElement, DocumentElementClass.OverscrollContainment);
     });
 
-    this.scrollStateService.pageRouteChanges
+    this.scrollStateService.pageArrivals
       .pipe(
         filter(() => this.isScrollStateSynchronized()),
         takeUntilDestroyed()

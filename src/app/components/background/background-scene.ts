@@ -27,6 +27,7 @@ import { PRIMARY_POINTER_BUTTON } from '../../../declarations/constants/primary-
 import { EventName } from '../../../declarations/enums/event-name.enum';
 import { PointerType } from '../../../declarations/enums/pointer-type.enum';
 import { type BackgroundPlaneState } from '../../../declarations/interfaces/background-plane-state.interface';
+import { type BackgroundState } from '../../../declarations/interfaces/background-state.interface';
 import { type BackgroundWave } from '../../../declarations/interfaces/background-wave.interface';
 import { type RectSize } from '../../../declarations/types/rect-size.type';
 import { getDefaultView } from '../../../utilities/get-default-view.utility';
@@ -102,17 +103,12 @@ interface BackgroundSceneParameters {
   readonly cellDentShading: number;
   readonly cellGlowHeightFraction: number;
   readonly cellGlowLeanDegrees: number;
-  readonly initialTargetTilt: number;
-  readonly initialTargetLineReduction: number;
+  readonly initialState: BackgroundState;
   readonly errorHandler: ErrorHandler;
 }
 
-interface BackgroundSceneFrame {
+interface BackgroundSceneFrame extends BackgroundState {
   readonly timeStamp: DOMHighResTimeStamp;
-  readonly targetTilt: number;
-  readonly autoMovementSpeedFactor: number;
-  readonly contentScrollDistance: number;
-  readonly targetLineReduction: number;
 }
 
 interface ClientPoint {
@@ -226,8 +222,7 @@ export class BackgroundScene {
     cellDentShading,
     cellGlowHeightFraction,
     cellGlowLeanDegrees,
-    initialTargetTilt,
-    initialTargetLineReduction,
+    initialState,
     errorHandler
   }: BackgroundSceneParameters) {
     const ownerDocument = canvas.ownerDocument;
@@ -277,13 +272,13 @@ export class BackgroundScene {
       cellWaveStepDurationMilliseconds + waveFillFadeDurationMilliseconds
     );
 
-    this.targetTiltMotionValue = motionValue(initialTargetTilt);
+    this.targetTiltMotionValue = motionValue(initialState.tilt);
     this.springTiltMotionValue = springValue(this.targetTiltMotionValue, {
       stiffness: TILT_SPRING_STIFFNESS,
       damping: TILT_SPRING_DAMPING,
       mass: TILT_SPRING_MASS
     });
-    this.targetLineReductionMotionValue = motionValue(initialTargetLineReduction);
+    this.targetLineReductionMotionValue = motionValue(initialState.lineReduction);
     this.springLineReductionMotionValue = springValue(
       this.targetLineReductionMotionValue,
       LINE_REDUCTION_SPRING_OPTIONS
@@ -470,15 +465,15 @@ export class BackgroundScene {
 
   public renderFrame({
     timeStamp,
-    targetTilt,
+    tilt,
     autoMovementSpeedFactor,
     contentScrollDistance,
-    targetLineReduction
+    lineReduction
   }: BackgroundSceneFrame): void {
     const isReducedMotionPreferred = this.reducedMotionMediaQueryList.matches;
 
-    this.targetTiltMotionValue.set(targetTilt);
-    this.targetLineReductionMotionValue.set(targetLineReduction);
+    this.targetTiltMotionValue.set(tilt);
+    this.targetLineReductionMotionValue.set(lineReduction);
 
     this.timer.update(timeStamp);
     const elapsedTimeMilliseconds = this.timer.getDelta() * MILLISECONDS_PER_SECOND;
@@ -507,7 +502,7 @@ export class BackgroundScene {
     );
 
     const planeState: BackgroundPlaneState = {
-      tilt: isReducedMotionPreferred ? targetTilt : this.springTiltMotionValue.get(),
+      tilt: isReducedMotionPreferred ? tilt : this.springTiltMotionValue.get(),
       gridOffset: gridDistance % CELL_SIZE,
       rowShift: Math.floor(gridDistance / CELL_SIZE)
     };
