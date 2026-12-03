@@ -2,6 +2,7 @@ import {
   Component,
   DOCUMENT,
   DestroyRef,
+  ElementRef,
   ErrorHandler,
   Injector,
   Renderer2,
@@ -11,8 +12,7 @@ import {
   effect,
   inject,
   signal,
-  viewChild,
-  type ElementRef
+  viewChild
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterOutlet, type Route } from '@angular/router';
@@ -44,7 +44,9 @@ const enum RevealPhase {
 export class HomeComponent {
   private readonly root = viewChild.required<ElementRef<HTMLElement>>('root');
 
-  private readonly pageContent = viewChild.required<ElementRef<HTMLElement>>('pageContent');
+  private readonly background = viewChild<BackgroundComponent, ElementRef<HTMLElement>>(BackgroundComponent, {
+    read: ElementRef
+  });
 
   private readonly activatedRoute = inject(ActivatedRoute);
 
@@ -153,13 +155,18 @@ export class HomeComponent {
       this.scrollStateService.scrollToLandingEdge();
     });
 
+    effect(() => {
+      this.pageSlideService.setBackgroundElement(this.background()?.nativeElement ?? null);
+    });
+    this.destroyRef.onDestroy(() => {
+      this.pageSlideService.setPageContentElement(null);
+      this.pageSlideService.setBackgroundElement(null);
+    });
+
     afterNextRender(() => {
       this.scrollStateService.observe();
       this.pageEdgeGestureService.observe();
-      this.pageSlideService.setPageContentElement(this.pageContent().nativeElement);
-      this.destroyRef.onDestroy(() => {
-        this.pageSlideService.setPageContentElement(null);
-      });
+      this.pageSlideService.setPageContentElement(this.root().nativeElement);
       history.scrollRestoration = 'manual';
 
       if (getComputedStyle(this.root().nativeElement).visibility === VISIBLE_VISIBILITY) {

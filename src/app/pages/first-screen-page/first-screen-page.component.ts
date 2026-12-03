@@ -3,6 +3,7 @@ import { ROUTER_OUTLET_DATA } from '@angular/router';
 import { CONTACT_BUTTON_BY_CONTACT } from '../../../declarations/constants/contact-button-by-contact';
 import { Contact } from '../../../declarations/enums/contact.enum';
 import { type ContactButton } from '../../../declarations/interfaces/contact-button.interface';
+import { GlassSurfaceDirective } from '../../directives/glass-surface/glass-surface.directive';
 import { AvatarComponent } from './components/avatar/avatar.component';
 import { ContactsComponent } from './components/contacts/contacts.component';
 import { CurrentJobButtonComponent } from './components/current-job-button/current-job-button.component';
@@ -15,7 +16,13 @@ const getFirstScreenContactButtons = ([contact, contactButton]: readonly [
 
 @Component({
   selector: 'app-first-screen-page',
-  imports: [AvatarComponent, TextRouletteComponent, CurrentJobButtonComponent, ContactsComponent],
+  imports: [
+    AvatarComponent,
+    TextRouletteComponent,
+    CurrentJobButtonComponent,
+    ContactsComponent,
+    GlassSurfaceDirective
+  ],
   templateUrl: './first-screen-page.component.html',
   encapsulation: ViewEncapsulation.None,
   host: {

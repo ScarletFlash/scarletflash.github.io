@@ -17,7 +17,7 @@
 >
   @defer (on idle) {
     <app-background
-      class="pointer-events-none fixed inset-x-0 top-0 -z-10 h-lvh"
+      class="pointer-events-none fixed inset-x-0 top-0 -z-10 h-lvh bg-black"
       movement-step-duration="2000"
       cell-fill-duration="500"
       cell-fade-duration="3000"
@@ -38,7 +38,7 @@
     />
   }
 
-  <section #pageContent>
+  <section>
     <router-outlet [routerOutletData]="isFirstScreenAligned()" />
   </section>
 </section>
