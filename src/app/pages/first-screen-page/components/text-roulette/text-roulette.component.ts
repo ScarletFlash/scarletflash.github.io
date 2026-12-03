@@ -17,6 +17,7 @@ import {
 } from '@angular/core';
 import { debounce } from '@tanstack/pacer';
 import { EventName } from '../../../../../declarations/enums/event-name.enum';
+import { getDefaultView } from '../../../../../utilities/get-default-view.utility';
 import { TextRouletteAnimatedItemComponent } from '../text-roulette-animated-item/text-roulette-animated-item.component';
 
 const SELECTION_DEBOUNCE_TIME_MILLISECONDS = 100;
@@ -70,7 +71,7 @@ export class TextRouletteComponent {
 
   private readonly debouncedSelectionEventHandler = debounce(
     () => {
-      const currentSelection = window.getSelection();
+      const currentSelection = getDefaultView(this.document).getSelection();
       if (currentSelection === null || currentSelection.toString() === EMPTY_TEXT) {
         this.isSelectionTarget.set(false);
         return;
@@ -108,6 +109,7 @@ export class TextRouletteComponent {
       }
       isInitialized.set(true);
 
+      const defaultView = getDefaultView(this.document);
       const unlistenFromSelectionChanges = this.renderer.listen(
         this.document,
         EventName.SelectionChange,
@@ -115,7 +117,7 @@ export class TextRouletteComponent {
       );
 
       this.rotateValues();
-      this.valueUpdateIntervalIdentifier = window.setInterval(() => {
+      this.valueUpdateIntervalIdentifier = defaultView.setInterval(() => {
         this.rotateValues();
       }, swapFrequencyMilliseconds);
 
@@ -125,7 +127,7 @@ export class TextRouletteComponent {
           return;
         }
 
-        window.clearInterval(this.valueUpdateIntervalIdentifier);
+        defaultView.clearInterval(this.valueUpdateIntervalIdentifier);
         this.valueUpdateIntervalIdentifier = NaN;
       });
     });

@@ -39,6 +39,7 @@ import { type ContactButton } from '../../../../../declarations/interfaces/conta
 import { type PageSlideExitParticipant } from '../../../../../declarations/interfaces/page-slide-exit-participant.interface';
 import { type PageSlideExitPreparation } from '../../../../../declarations/interfaces/page-slide-exit-preparation.interface';
 import { type PageSlideExit } from '../../../../../declarations/interfaces/page-slide-exit.interface';
+import { getDefaultView } from '../../../../../utilities/get-default-view.utility';
 import { getPixelLength } from '../../../../../utilities/get-pixel-length.utility';
 import { getReducedMotionMediaQueryList } from '../../../../../utilities/get-reduced-motion-media-query-list.utility';
 import { ContactButtonComponent } from '../../../../components/contact-button/contact-button.component';
@@ -101,7 +102,7 @@ const getLargestValue = (values: readonly number[]): number =>
   values.reduce((largestValue: number, value: number) => Math.max(largestValue, value), Number.NEGATIVE_INFINITY);
 
 const getLayoutBox = ({ element, listBox }: LayoutBoxParameters): LayoutBox => {
-  const translation = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+  const translation = new DOMMatrixReadOnly(getDefaultView(element.ownerDocument).getComputedStyle(element).transform);
 
   return {
     left: listBox.left + element.offsetLeft + translation.m41,
@@ -179,7 +180,7 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
         if (
           layout.columnCount === this.columnCount() ||
           this.pageSlideService.isSliding() ||
-          getReducedMotionMediaQueryList().matches
+          getReducedMotionMediaQueryList(this.document).matches
         ) {
           this.applyLayout(layout);
           return;
@@ -243,7 +244,7 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
         cancelFrame(updateLayout);
       });
 
-      if (!this.pageSlideService.isSliding() || getReducedMotionMediaQueryList().matches) {
+      if (!this.pageSlideService.isSliding() || getReducedMotionMediaQueryList(this.document).matches) {
         return;
       }
 
@@ -274,7 +275,7 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
     const lastEntranceDelaySeconds = getLargestValue(entranceDelays);
     const listElement = this.list().nativeElement;
     const listBox = listElement.getBoundingClientRect();
-    const listStyle = getComputedStyle(listElement);
+    const listStyle = getDefaultView(this.document).getComputedStyle(listElement);
     const [perspectiveOriginX, perspectiveOriginY] = listStyle.perspectiveOrigin
       .split(CSS_VALUE_SEPARATOR)
       .map(Number.parseFloat);
@@ -362,12 +363,15 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
     const naturalWidth = getLargestValue(
       this.buttons().map((button: ContactButtonComponent) => button.getNaturalWidth())
     );
-    if (window.innerWidth < MINIMUM_MULTI_COLUMN_VIEWPORT_WIDTH_PIXELS) {
+    const defaultView = getDefaultView(this.document);
+    if (defaultView.innerWidth < MINIMUM_MULTI_COLUMN_VIEWPORT_WIDTH_PIXELS) {
       return { columnCount: SINGLE_COLUMN_COUNT, naturalWidth };
     }
 
-    const columnGap = Number.parseFloat(getComputedStyle(this.list().nativeElement).columnGap);
-    const availableWidth = Number.parseFloat(getComputedStyle(this.componentElementRef.nativeElement).width);
+    const columnGap = Number.parseFloat(defaultView.getComputedStyle(this.list().nativeElement).columnGap);
+    const availableWidth = Number.parseFloat(
+      defaultView.getComputedStyle(this.componentElementRef.nativeElement).width
+    );
     const itemCount = this.contacts().length;
     const columnCount =
       Array.from({ length: itemCount }, (_: unknown, index: number) => itemCount - index).find(

@@ -20,6 +20,7 @@ import { animationFrames, exhaustMap, filter, take } from 'rxjs';
 import { DocumentElementClass } from '../../../declarations/enums/document-element-class.enum';
 import { PageEdge } from '../../../declarations/enums/page-edge.enum';
 import { type PageNavigationInformation } from '../../../declarations/interfaces/page-navigation-information.interface';
+import { getDefaultView } from '../../../utilities/get-default-view.utility';
 import { getNeighbourPageRoute } from '../../../utilities/get-neighbour-page-route.utility';
 import { BackgroundComponent } from '../../components/background/background.component';
 import { PageEdgeGestureService } from '../../services/page-edge-gesture.service';
@@ -64,6 +65,8 @@ export class HomeComponent {
 
   private readonly destroyRef = inject(DestroyRef);
 
+  private readonly document = inject(DOCUMENT);
+
   private readonly revealPhase = signal(
     this.scrollStateService.landingEdge() === PageEdge.Start ? RevealPhase.Revealed : RevealPhase.Fallback
   );
@@ -82,7 +85,7 @@ export class HomeComponent {
 
   constructor() {
     const renderer = inject(Renderer2);
-    const documentElement = inject(DOCUMENT).documentElement;
+    const documentElement = this.document.documentElement;
     renderer.addClass(documentElement, DocumentElementClass.OverscrollContainment);
     this.destroyRef.onDestroy(() => {
       renderer.removeClass(documentElement, DocumentElementClass.OverscrollContainment);
@@ -167,9 +170,10 @@ export class HomeComponent {
       this.scrollStateService.observe();
       this.pageEdgeGestureService.observe();
       this.pageSlideService.setPageContentElement(this.root().nativeElement);
-      history.scrollRestoration = 'manual';
+      const defaultView = getDefaultView(this.document);
+      defaultView.history.scrollRestoration = 'manual';
 
-      if (getComputedStyle(this.root().nativeElement).visibility === VISIBLE_VISIBILITY) {
+      if (defaultView.getComputedStyle(this.root().nativeElement).visibility === VISIBLE_VISIBILITY) {
         this.isScrollStateSynchronized.set(true);
         return;
       }

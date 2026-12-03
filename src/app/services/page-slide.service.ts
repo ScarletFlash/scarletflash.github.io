@@ -1,4 +1,4 @@
-import { RendererFactory2, RendererStyleFlags2, Service, computed, inject, signal } from '@angular/core';
+import { DOCUMENT, RendererFactory2, RendererStyleFlags2, Service, computed, inject, signal } from '@angular/core';
 import { Router, type ViewTransitionInfo } from '@angular/router';
 import { Debouncer } from '@tanstack/pacer';
 import {
@@ -20,6 +20,7 @@ import { Opacity } from '../../declarations/enums/opacity.enum';
 import { type PageSlideExitParticipant } from '../../declarations/interfaces/page-slide-exit-participant.interface';
 import { type PageSlideExitPreparation } from '../../declarations/interfaces/page-slide-exit-preparation.interface';
 import { getClampedValue } from '../../utilities/get-clamped-value.utility';
+import { getDefaultView } from '../../utilities/get-default-view.utility';
 import { getPageNavigationInformation } from '../../utilities/get-page-navigation-information.utility';
 import { getPageSlideDistance } from '../../utilities/get-page-slide-distance.utility';
 import { getPixelLength } from '../../utilities/get-pixel-length.utility';
@@ -115,7 +116,7 @@ interface NamedGlassSurface extends NamedElement {
 }
 
 function getNamedGlassSurface({ element, name }: NamedElement): NamedGlassSurface {
-  const { backdropFilter, borderRadius } = getComputedStyle(element);
+  const { backdropFilter, borderRadius } = getDefaultView(element.ownerDocument).getComputedStyle(element);
 
   return { element, name, backdropFilter, borderRadius };
 }
@@ -168,6 +169,8 @@ interface SlideAnimations {
 @Service()
 export class PageSlideService {
   private readonly router = inject(Router);
+
+  private readonly document = inject(DOCUMENT);
 
   private readonly runningTransition = signal<ViewTransition | null>(null);
 
@@ -323,7 +326,7 @@ export class PageSlideService {
 
   public slide({ transition }: ViewTransitionInfo): void {
     const navigationInformation = getPageNavigationInformation(this.router.currentNavigation()?.extras.info);
-    if (navigationInformation === null || getReducedMotionMediaQueryList().matches) {
+    if (navigationInformation === null || getReducedMotionMediaQueryList(this.document).matches) {
       transition.skipTransition();
       return;
     }
@@ -350,9 +353,10 @@ export class PageSlideService {
       );
     }
 
+    const defaultView = getDefaultView(this.document);
     const captureTimeStamp = performance.now();
-    const capturedScrollPosition = window.scrollY;
-    const capturedAnimations: readonly CapturedAnimation[] = document
+    const capturedScrollPosition = defaultView.scrollY;
+    const capturedAnimations: readonly CapturedAnimation[] = this.document
       .getAnimations()
       .flatMap((animation: Animation): readonly CapturedAnimation[] => {
         const effect = animation.effect;
@@ -366,7 +370,7 @@ export class PageSlideService {
           return [];
         }
 
-        const targetStyle = getComputedStyle(effect.target);
+        const targetStyle = defaultView.getComputedStyle(effect.target);
         if (targetStyle.viewTransitionName === NONE_KEYWORD) {
           return [];
         }
@@ -434,7 +438,7 @@ export class PageSlideService {
       }
     );
 
-    const slideDistance = getPageSlideDistance(navigationInformation.direction);
+    const slideDistance = getPageSlideDistance({ direction: navigationInformation.direction, document: this.document });
     const drivenSlide: DrivenSlide = {
       transition,
       slideDistance,
@@ -451,7 +455,7 @@ export class PageSlideService {
     this.isSlideCompleted.set(false);
     this.isSlideFinishing.set(false);
     this.runningTransition.set(transition);
-    this.renderer.addClass(document.documentElement, DocumentElementClass.ScrollLock);
+    this.renderer.addClass(this.document.documentElement, DocumentElementClass.ScrollLock);
     this.writableGridSlideOffset.set(slideDistance);
     drivenSlide.progress.on(EventName.Change, (progress: number) => {
       if (this.drivenSlide() !== drivenSlide) {
@@ -486,15 +490,15 @@ export class PageSlideService {
           return;
         }
 
-        const documentElement = document.documentElement;
-        const scrollShiftSinceCapture = window.scrollY - capturedScrollPosition;
+        const documentElement = this.document.documentElement;
+        const scrollShiftSinceCapture = defaultView.scrollY - capturedScrollPosition;
         const drivenAnimationOptions: KeyframeAnimationOptions = {
           duration: DRIVEN_TIMELINE_DURATION_MILLISECONDS,
           easing: LINEAR_EASING_CURVE,
           fill: HOLDING_FILL_MODE
         };
 
-        document
+        this.document
           .getAnimations()
           .filter(
             (animation: Animation) =>
@@ -721,7 +725,7 @@ export class PageSlideService {
     slideAnimations.exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
       exitAnimation.complete();
     });
-    document
+    this.document
       .getAnimations()
       .filter(
         (animation: Animation) =>
@@ -761,7 +765,7 @@ export class PageSlideService {
     this.isSlideCompleted.set(false);
     this.isSlideFinishing.set(false);
     this.writableGridSlideOffset.set(NO_GRID_SLIDE_OFFSET);
-    this.renderer.removeClass(document.documentElement, DocumentElementClass.ScrollLock);
+    this.renderer.removeClass(this.document.documentElement, DocumentElementClass.ScrollLock);
     this.runningTransition.set(null);
     this.unnameElements(Array.from(this.glassSurfaces));
     this.enteringGlassSurfaces.set([]);
@@ -778,7 +782,7 @@ export class PageSlideService {
     options
   }: GetGlassSurfaceAnimationsParameters): readonly Animation[] {
     return [
-      document.documentElement.animate(
+      glassSurface.element.ownerDocument.documentElement.animate(
         {
           translate: [fromShift, toShift].map((shift: number) =>
             [ZERO_LENGTH, getPixelLength(shift)].join(CSS_VALUE_SEPARATOR)
@@ -794,7 +798,7 @@ export class PageSlideService {
           })
         }
       ),
-      document.documentElement.animate(
+      glassSurface.element.ownerDocument.documentElement.animate(
         { opacity: [Opacity.Visible, Opacity.Visible] },
         {
           ...options,

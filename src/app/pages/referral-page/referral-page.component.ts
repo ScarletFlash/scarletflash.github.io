@@ -38,6 +38,7 @@ import { type PageEdgeStop } from '../../../declarations/interfaces/page-edge-st
 import { type ReferralCard } from '../../../declarations/interfaces/referral-card.interface';
 import { validateReferral } from '../../../declarations/validators/validate-referral.validator';
 import { getClampedValue } from '../../../utilities/get-clamped-value.utility';
+import { getDefaultView } from '../../../utilities/get-default-view.utility';
 import { getReducedMotionMediaQueryList } from '../../../utilities/get-reduced-motion-media-query-list.utility';
 import { getScrollMeasurement } from '../../../utilities/get-scroll-measurement.utility';
 import { PageEdgeGestureService } from '../../services/page-edge-gesture.service';
@@ -284,11 +285,12 @@ export class ReferralPageComponent {
     });
 
     afterNextRender(() => {
+      const defaultView = getDefaultView(this.document);
       const listenerOptions: AddEventListenerOptions = {
         passive: true,
         signal: abortController.signal
       };
-      window.addEventListener(
+      defaultView.addEventListener(
         EventName.Scroll,
         () => {
           this.measureScrollProgress();
@@ -296,7 +298,7 @@ export class ReferralPageComponent {
         },
         listenerOptions
       );
-      window.addEventListener(
+      defaultView.addEventListener(
         EventName.Resize,
         () => {
           this.measureScrollProgress();
@@ -304,7 +306,7 @@ export class ReferralPageComponent {
         listenerOptions
       );
 
-      window.scrollTo({
+      defaultView.scrollTo({
         top: getStepIndex(this.productReferral()) * this.getStepHeight(),
         behavior: 'instant'
       });
@@ -324,7 +326,8 @@ export class ReferralPageComponent {
       this.removeScrollSnap();
     }
 
-    window.scrollTo({ top: window.scrollY + progressDelta * this.getStepHeight(), behavior: 'instant' });
+    const defaultView = getDefaultView(this.document);
+    defaultView.scrollTo({ top: defaultView.scrollY + progressDelta * this.getStepHeight(), behavior: 'instant' });
   }
 
   protected endTurn(): void {
@@ -342,12 +345,19 @@ export class ReferralPageComponent {
   }
 
   protected scrollToReferral(referral: Referral): void {
-    const top = Math.min(getStepIndex(referral) * this.getStepHeight(), getScrollMeasurement().maximumScrollPosition);
+    const defaultView = getDefaultView(this.document);
+    const top = Math.min(
+      getStepIndex(referral) * this.getStepHeight(),
+      getScrollMeasurement(this.document).maximumScrollPosition
+    );
     this.requestedReferral.set(referral);
     this.pageEdgeGestureService.suspend();
     this.isSettling.set(true);
-    window.scrollTo({ top, behavior: getReducedMotionMediaQueryList().matches ? 'instant' : 'smooth' });
-    if (Math.abs(window.scrollY - top) > SCROLL_POSITION_TOLERANCE_PIXELS) {
+    defaultView.scrollTo({
+      top,
+      behavior: getReducedMotionMediaQueryList(this.document).matches ? 'instant' : 'smooth'
+    });
+    if (Math.abs(defaultView.scrollY - top) > SCROLL_POSITION_TOLERANCE_PIXELS) {
       return;
     }
 
@@ -357,7 +367,7 @@ export class ReferralPageComponent {
   private spinRing(scrollVelocityPixelsPerMillisecond: number): void {
     if (
       Math.abs(scrollVelocityPixelsPerMillisecond) < DECELERATION_MINIMUM_SPEED_PIXELS_PER_MILLISECOND ||
-      getReducedMotionMediaQueryList().matches
+      getReducedMotionMediaQueryList(this.document).matches
     ) {
       return;
     }
@@ -394,7 +404,7 @@ export class ReferralPageComponent {
   }
 
   private measureScrollProgress(): void {
-    this.scrollProgress.set(window.scrollY / this.getStepHeight());
+    this.scrollProgress.set(getDefaultView(this.document).scrollY / this.getStepHeight());
   }
 
   private getStepHeight(): number {

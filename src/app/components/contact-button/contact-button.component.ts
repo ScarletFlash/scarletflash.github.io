@@ -1,7 +1,17 @@
 import { NgOptimizedImage } from '@angular/common';
-import { Component, ViewEncapsulation, computed, input, viewChild, type ElementRef } from '@angular/core';
+import {
+  Component,
+  DOCUMENT,
+  ViewEncapsulation,
+  computed,
+  inject,
+  input,
+  viewChild,
+  type ElementRef
+} from '@angular/core';
 import { type ContactButton } from '../../../declarations/interfaces/contact-button.interface';
 import { type DataComponent } from '../../../declarations/types/data-component.type';
+import { getDefaultView } from '../../../utilities/get-default-view.utility';
 
 const EMAIL_PROTOCOL = 'mailto:';
 
@@ -25,6 +35,8 @@ export class ContactButtonComponent implements DataComponent<ContactButton> {
 
   private readonly content = viewChild.required<ElementRef<HTMLElement>>('content');
 
+  private readonly document = inject(DOCUMENT);
+
   public observeNaturalWidth(resizeObserver: ResizeObserver): void {
     resizeObserver.observe(this.content().nativeElement);
   }
@@ -33,7 +45,7 @@ export class ContactButtonComponent implements DataComponent<ContactButton> {
     const anchorElement = this.anchor().nativeElement;
 
     return (
-      Number.parseFloat(getComputedStyle(this.content().nativeElement).width) +
+      Number.parseFloat(getDefaultView(this.document).getComputedStyle(this.content().nativeElement).width) +
       anchorElement.offsetWidth -
       anchorElement.clientWidth
     );

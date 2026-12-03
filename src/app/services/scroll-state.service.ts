@@ -1,4 +1,4 @@
-import { DestroyRef, Service, computed, inject, signal } from '@angular/core';
+import { DOCUMENT, DestroyRef, Service, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, EventType, Router, type Event, type Route } from '@angular/router';
 import { type } from 'arktype';
@@ -11,6 +11,7 @@ import { PageEdge } from '../../declarations/enums/page-edge.enum';
 import { RouteDataKey } from '../../declarations/enums/route-data-key.enum';
 import { type ScrollMeasurement } from '../../declarations/interfaces/scroll-measurement.interface';
 import { getClampedValue } from '../../utilities/get-clamped-value.utility';
+import { getDefaultView } from '../../utilities/get-default-view.utility';
 import { getPageNavigationInformation } from '../../utilities/get-page-navigation-information.utility';
 import { getPageSlideDistance } from '../../utilities/get-page-slide-distance.utility';
 import { getScrollMeasurement } from '../../utilities/get-scroll-measurement.utility';
@@ -35,6 +36,8 @@ export class ScrollStateService {
   private readonly router = inject(Router);
 
   private readonly destroyRef = inject(DestroyRef);
+
+  private readonly document = inject(DOCUMENT);
 
   private readonly writablePageRoute = signal(this.getPageRoute());
 
@@ -126,7 +129,7 @@ export class ScrollStateService {
         (measurement === null ? NO_CONTENT_SCROLL_DISTANCE : this.contentScrollDistanceAfterAlignment()) +
           (navigationInformation === null
             ? NO_PAGE_SLIDE_DISTANCE
-            : getPageSlideDistance(navigationInformation.direction))
+            : getPageSlideDistance({ direction: navigationInformation.direction, document: this.document }))
       );
       this.backgroundMotion.set(this.getPageBackgroundMotion());
       this.navigationDirection.set(navigationInformation?.direction ?? null);
@@ -148,19 +151,20 @@ export class ScrollStateService {
 
     this.measure();
 
+    const defaultView = getDefaultView(this.document);
     const abortController = new AbortController();
     const listenerOptions: AddEventListenerOptions = {
       passive: true,
       signal: abortController.signal
     };
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.Scroll,
       () => {
         this.measure();
       },
       listenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.Resize,
       () => {
         this.measure();
@@ -171,7 +175,7 @@ export class ScrollStateService {
     const resizeObserver = new ResizeObserver(() => {
       this.measure();
     });
-    resizeObserver.observe(document.documentElement);
+    resizeObserver.observe(this.document.documentElement);
 
     this.destroyRef.onDestroy(() => {
       abortController.abort();
@@ -180,14 +184,17 @@ export class ScrollStateService {
   }
 
   public scrollToLandingEdge(): void {
-    window.scrollTo({
-      top: this.landingEdge() === PageEdge.End ? getScrollingElement().scrollHeight : PAGE_START_SCROLL_POSITION,
+    getDefaultView(this.document).scrollTo({
+      top:
+        this.landingEdge() === PageEdge.End
+          ? getScrollingElement(this.document).scrollHeight
+          : PAGE_START_SCROLL_POSITION,
       behavior: 'instant'
     });
   }
 
   public measure(): void {
-    this.measurement.set(getScrollMeasurement());
+    this.measurement.set(getScrollMeasurement(this.document));
   }
 
   private getPageRoute(): Route {

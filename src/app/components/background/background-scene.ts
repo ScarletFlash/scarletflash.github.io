@@ -29,6 +29,7 @@ import { PointerType } from '../../../declarations/enums/pointer-type.enum';
 import { type BackgroundPlaneState } from '../../../declarations/interfaces/background-plane-state.interface';
 import { type BackgroundWave } from '../../../declarations/interfaces/background-wave.interface';
 import { type RectSize } from '../../../declarations/types/rect-size.type';
+import { getDefaultView } from '../../../utilities/get-default-view.utility';
 import { getReducedMotionMediaQueryList } from '../../../utilities/get-reduced-motion-media-query-list.utility';
 import { BackgroundFillMaterial } from './background-fill.material';
 import { BackgroundGridPass } from './background-grid-pass';
@@ -162,7 +163,9 @@ export class BackgroundScene {
 
   private readonly timer = new Timer();
 
-  private readonly reducedMotionMediaQueryList = getReducedMotionMediaQueryList();
+  private readonly ownerDocument: Document;
+
+  private readonly reducedMotionMediaQueryList: MediaQueryList;
 
   private readonly targetTiltMotionValue: MotionValue<number>;
 
@@ -228,8 +231,11 @@ export class BackgroundScene {
     errorHandler
   }: BackgroundSceneParameters) {
     const ownerDocument = canvas.ownerDocument;
+    const defaultView = getDefaultView(ownerDocument);
     const waveFillFadeDurationMilliseconds = cellFadeDurationMilliseconds / cellWaveFillFadeSpeedFactor;
 
+    this.ownerDocument = ownerDocument;
+    this.reducedMotionMediaQueryList = getReducedMotionMediaQueryList(ownerDocument);
     this.errorHandler = errorHandler;
     this.renderer = new WebGPURenderer({
       powerPreference: 'low-power',
@@ -244,7 +250,7 @@ export class BackgroundScene {
       planeNodes: this.planeNodes,
       fillState: this.fillStateDestinationTarget.texture,
       strokeColor: new Color(
-        getComputedStyle(ownerDocument.documentElement).getPropertyValue(ACCENT_COLOR_PROPERTY_NAME).trim()
+        defaultView.getComputedStyle(ownerDocument.documentElement).getPropertyValue(ACCENT_COLOR_PROPERTY_NAME).trim()
       ),
       strokeWidth: STROKE_WIDTH,
       dentDepth: cellDentDepth,
@@ -310,14 +316,14 @@ export class BackgroundScene {
       passive: true,
       signal: this.disposalController.signal
     };
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.PointerDown,
       (event: PointerEvent) => {
         this.trackMouseOrPen(event);
       },
       inputListenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.PointerMove,
       (event: PointerEvent) => {
         this.trackMouseOrPen(event);
@@ -335,7 +341,7 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.TouchStart,
       (event: TouchEvent) => {
         const startedTouch = event.changedTouches.item(0);
@@ -348,7 +354,7 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.TouchMove,
       (event: TouchEvent) => {
         const activeTouch = this.getActiveTouch(event);
@@ -360,21 +366,21 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.TouchEnd,
       (event: TouchEvent) => {
         this.releaseActiveTouch(event);
       },
       inputListenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.TouchCancel,
       (event: TouchEvent) => {
         this.releaseActiveTouch(event);
       },
       inputListenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.PointerDown,
       (event: PointerEvent) => {
         if (!event.isPrimary || event.button !== PRIMARY_POINTER_BUTTON) {
@@ -385,7 +391,7 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.PointerUp,
       (event: PointerEvent) => {
         if (!event.isPrimary || this.pressStartTimeStamp === NO_PRESS_START_TIME_STAMP) {
@@ -417,7 +423,7 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.PointerCancel,
       (event: PointerEvent) => {
         if (!event.isPrimary) {
@@ -428,7 +434,7 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.Blur,
       () => {
         this.pressStartTimeStamp = NO_PRESS_START_TIME_STAMP;
@@ -581,11 +587,12 @@ export class BackgroundScene {
   }
 
   private applyPixelRatio(): void {
-    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.renderer.setPixelRatio(getDefaultView(this.ownerDocument).devicePixelRatio);
   }
 
   private observePixelRatioChange(): void {
-    window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener(
+    const defaultView = getDefaultView(this.ownerDocument);
+    defaultView.matchMedia(`(resolution: ${defaultView.devicePixelRatio}dppx)`).addEventListener(
       EventName.Change,
       () => {
         this.applyPixelRatio();

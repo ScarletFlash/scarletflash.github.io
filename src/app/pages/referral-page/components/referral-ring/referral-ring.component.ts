@@ -19,6 +19,7 @@ import { REFERRAL_CARD_BY_REFERRAL } from '../../../../../declarations/constants
 import { EventName } from '../../../../../declarations/enums/event-name.enum';
 import { type Referral } from '../../../../../declarations/enums/referral.enum';
 import { type ReferralCard } from '../../../../../declarations/interfaces/referral-card.interface';
+import { getDefaultView } from '../../../../../utilities/get-default-view.utility';
 import { PageSlideService } from '../../../../services/page-slide.service';
 
 const PRODUCT_ANGLE_DEGREES = 30;
@@ -106,12 +107,13 @@ export class ReferralRingComponent {
     const destroyRef = inject(DestroyRef);
 
     afterNextRender(() => {
+      const defaultView = getDefaultView(this.document);
       const abortController = new AbortController();
       const listenerOptions: AddEventListenerOptions = {
         passive: true,
         signal: abortController.signal
       };
-      window.addEventListener(
+      defaultView.addEventListener(
         EventName.PointerMove,
         (event: PointerEvent) => {
           const activeDrag = this.activeDrag();
@@ -154,14 +156,14 @@ export class ReferralRingComponent {
         },
         listenerOptions
       );
-      window.addEventListener(
+      defaultView.addEventListener(
         EventName.PointerUp,
         (event: PointerEvent) => {
           this.releaseRing(event);
         },
         listenerOptions
       );
-      window.addEventListener(
+      defaultView.addEventListener(
         EventName.PointerCancel,
         (event: PointerEvent) => {
           this.releaseRing(event);

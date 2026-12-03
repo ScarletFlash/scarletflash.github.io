@@ -9,6 +9,7 @@ import { PointerType } from '../../declarations/enums/pointer-type.enum';
 import { type PageEdgeStop } from '../../declarations/interfaces/page-edge-stop.interface';
 import { type PageNavigationInformation } from '../../declarations/interfaces/page-navigation-information.interface';
 import { type ScrollMeasurement } from '../../declarations/interfaces/scroll-measurement.interface';
+import { getDefaultView } from '../../utilities/get-default-view.utility';
 import { getScrollMeasurement } from '../../utilities/get-scroll-measurement.utility';
 import { isAtPageEnd } from '../../utilities/is-at-page-end.utility';
 import { isAtPageStart } from '../../utilities/is-at-page-start.utility';
@@ -108,7 +109,9 @@ export class PageEdgeGestureService {
 
   private readonly renderer = inject(RendererFactory2).createRenderer(null, null);
 
-  private readonly documentElement = inject(DOCUMENT).documentElement;
+  private readonly document = inject(DOCUMENT);
+
+  private readonly documentElement = this.document.documentElement;
 
   private readonly isWheelGestureActive = signal(false);
 
@@ -117,6 +120,7 @@ export class PageEdgeGestureService {
   private readonly isMomentumStoppedAtEdges = signal(false);
 
   public observe(): void {
+    const defaultView = getDefaultView(this.document);
     const abortController = new AbortController();
     const listenerOptions: AddEventListenerOptions = {
       passive: true,
@@ -178,7 +182,7 @@ export class PageEdgeGestureService {
 
         const pushedDirection = PageEdgeGestureService.getPushedDirection({
           requestedDirection: PageEdgeGestureService.getRequestedDirection(verticalDelta),
-          measurement: getScrollMeasurement()
+          measurement: getScrollMeasurement(this.document)
         });
         if (pushedDirection === null) {
           return;
@@ -191,12 +195,12 @@ export class PageEdgeGestureService {
         });
       }
     );
-    this.wheelGestures.observe(window);
+    this.wheelGestures.observe(defaultView);
 
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.Scroll,
       (event: Event) => {
-        const measurement = getScrollMeasurement();
+        const measurement = getScrollMeasurement(this.document);
         const recentScrollSamples = this.recentScrollSamples()
           .filter(
             (scrollSample: ScrollSample) =>
@@ -250,7 +254,7 @@ export class PageEdgeGestureService {
       listenerOptions
     );
 
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.TouchStart,
       (event: TouchEvent) => {
         const [startedTouch]: readonly Touch[] = Array.from(event.changedTouches);
@@ -263,7 +267,7 @@ export class PageEdgeGestureService {
         }
 
         this.isMomentumScrollInput.set(true);
-        const measurement = getScrollMeasurement();
+        const measurement = getScrollMeasurement(this.document);
         this.activeTouchIdentifier.set(startedTouch.identifier);
         this.activeTouchAbortController()?.abort();
         const activeTouchAbortController = new AbortController();
@@ -292,7 +296,7 @@ export class PageEdgeGestureService {
       },
       listenerOptions
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.TouchMove,
       (event: TouchEvent) => {
         const activeTouch = this.getActiveTouch(event);
@@ -327,7 +331,7 @@ export class PageEdgeGestureService {
 
         const pushedDirection = PageEdgeGestureService.getPushedDirection({
           requestedDirection: PageEdgeGestureService.getRequestedDirection(pushDistance),
-          measurement: getScrollMeasurement()
+          measurement: getScrollMeasurement(this.document)
         });
         if (pushedDirection === null) {
           return;
@@ -347,7 +351,7 @@ export class PageEdgeGestureService {
       listenerOptions
     );
 
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.PointerDown,
       (event: PointerEvent) => {
         this.releaseGestureTail();
@@ -361,7 +365,7 @@ export class PageEdgeGestureService {
       listenerOptions
     );
 
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.KeyDown,
       (event: KeyboardEvent) => {
         if (!event.repeat) {
@@ -379,7 +383,7 @@ export class PageEdgeGestureService {
       },
       { signal: abortController.signal }
     );
-    window.addEventListener(
+    defaultView.addEventListener(
       EventName.KeyDown,
       (event: KeyboardEvent) => {
         this.isMomentumScrollInput.set(false);
@@ -396,7 +400,7 @@ export class PageEdgeGestureService {
           (event.shiftKey ? PAGE_DIRECTION_BY_SHIFTED_KEY : PAGE_DIRECTION_BY_KEY).get(event.key) ?? null;
         const pushedDirection = PageEdgeGestureService.getPushedDirection({
           requestedDirection,
-          measurement: getScrollMeasurement()
+          measurement: getScrollMeasurement(this.document)
         });
         if (pushedDirection === null) {
           return;
