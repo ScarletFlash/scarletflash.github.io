@@ -11,6 +11,7 @@ import {
   inject,
   signal,
   untracked,
+  viewChild,
   viewChildren,
   type ElementRef
 } from '@angular/core';
@@ -32,6 +33,7 @@ import { REFERRAL_CARD_BY_REFERRAL } from '../../../declarations/constants/refer
 import { REFERRALS } from '../../../declarations/constants/referrals';
 import { DocumentElementClass } from '../../../declarations/enums/document-element-class.enum';
 import { EventName } from '../../../declarations/enums/event-name.enum';
+import { ReferralLayout } from '../../../declarations/enums/referral-layout.enum';
 import { type Referral } from '../../../declarations/enums/referral.enum';
 import { RouteParameter } from '../../../declarations/enums/route-parameter.enum';
 import { type PageEdgeStop } from '../../../declarations/interfaces/page-edge-stop.interface';
@@ -56,6 +58,14 @@ const DECELERATION_INITIAL_SLOPE = 2;
 const EXCURSION_START_TIME = 0;
 const EXCURSION_END_TIME = 1;
 const NO_EXCURSION = 0;
+const REFERRAL_CYCLE_COUNT = 7;
+const MIDDLE_CYCLE_INDEX = Math.floor(REFERRAL_CYCLE_COUNT / 2);
+const HALF_REFERRAL_COUNT = Math.floor(REFERRALS.length / 2);
+const NO_TRACK_WIDTH = 0;
+const CYCLE_STEPS: readonly number[] = Array.from(
+  { length: REFERRALS.length * REFERRAL_CYCLE_COUNT },
+  (_: unknown, cycleStep: number) => cycleStep
+);
 const STEP_INDEX_BY_REFERRAL: ReadonlyMap<Referral, number> = new Map<Referral, number>(
   REFERRALS.map((referral: Referral, index: number) => [referral, index])
 );
@@ -68,6 +78,11 @@ interface GetExcursionParameters {
   readonly maximumDepth: number;
 }
 
+interface ScrollToPositionParameters {
+  readonly position: number;
+  readonly behavior: ScrollBehavior;
+}
+
 interface Excursion {
   readonly keyframes: number[];
   readonly duration: number;
@@ -75,10 +90,11 @@ interface Excursion {
   readonly ease: EasingFunction[];
 }
 
-const getDeceleratedProgress: EasingFunction = (progress: number): number =>
-  DECELERATION_INITIAL_SLOPE * progress - 2 * progress ** 3 + progress ** 4;
+function getDeceleratedProgress(progress: number): number {
+  return DECELERATION_INITIAL_SLOPE * progress - 2 * progress ** 3 + progress ** 4;
+}
 
-const getExcursion = ({ from, velocityPerMillisecond, maximumDepth }: GetExcursionParameters): Excursion => {
+function getExcursion({ from, velocityPerMillisecond, maximumDepth }: GetExcursionParameters): Excursion {
   const speed = Math.abs(velocityPerMillisecond);
   const naturalDepth = (speed * SOFT_DECELERATION_DURATION_MILLISECONDS) / DECELERATION_INITIAL_SLOPE;
   const depth = maximumDepth * (1 - Math.exp(-naturalDepth / maximumDepth));
@@ -90,28 +106,33 @@ const getExcursion = ({ from, velocityPerMillisecond, maximumDepth }: GetExcursi
     times: [EXCURSION_START_TIME, outDurationMilliseconds / durationMilliseconds, EXCURSION_END_TIME],
     ease: [getDeceleratedProgress, easeInOut]
   };
-};
+}
 
-const getStepIndex = (referral: Referral): number => {
+function getStepIndex(referral: Referral): number {
   const stepIndex = STEP_INDEX_BY_REFERRAL.get(referral);
   if (stepIndex === undefined) {
     throw new Error(`Expected the referral [${referral}] to have a scroll step`);
   }
 
   return stepIndex;
-};
+}
 
-const getReferralCard = (referral: Referral): ReferralCard => {
+function getCyclicReferralIndex(stepIndex: number): number {
+  return ((stepIndex % REFERRALS.length) + REFERRALS.length) % REFERRALS.length;
+}
+
+function getReferralCard(referral: Referral): ReferralCard {
   const referralCard = REFERRAL_CARD_BY_REFERRAL.get(referral);
   if (referralCard === undefined) {
     throw new Error(`Expected the referral [${referral}] to have a card`);
   }
 
   return referralCard;
-};
+}
 
-const getProductReferral = (parameterMap: ParamMap): Referral =>
-  validateReferral.assert(parameterMap.get(RouteParameter.Product));
+function getProductReferral(parameterMap: ParamMap): Referral {
+  return validateReferral.assert(parameterMap.get(RouteParameter.Product));
+}
 
 @Component({
   selector: 'app-referral-page',
@@ -139,6 +160,8 @@ export class ReferralPageComponent {
 
   private readonly steps = viewChildren<ElementRef<HTMLElement>>('step');
 
+  private readonly track = viewChild.required<ElementRef<HTMLElement>>('track');
+
   private readonly productReferralChanges = validateActivatedRoute
     .assert(this.activatedRoute.firstChild)
     .paramMap.pipe(map(getProductReferral));
@@ -147,23 +170,27 @@ export class ReferralPageComponent {
 
   protected readonly referrals = REFERRALS;
 
+  protected readonly cycleSteps = CYCLE_STEPS;
+
+  protected readonly layout = signal(ReferralLayout.Side);
+
   private readonly scrollProgress = signal(getStepIndex(this.productReferral()));
 
   private readonly ringExcursionProgress = signal(NO_EXCURSION);
 
   protected readonly ringProgress = computed(() => this.scrollProgress() + this.ringExcursionProgress());
 
-  protected readonly selectedReferral = computed(() =>
-    validateReferral.assert(
+  protected readonly selectedReferral = computed(() => {
+    const stepIndex = Math.round(this.scrollProgress());
+
+    return validateReferral.assert(
       REFERRALS.at(
-        getClampedValue({
-          value: Math.round(this.scrollProgress()),
-          minimum: FIRST_REFERRAL_INDEX,
-          maximum: LAST_REFERRAL_INDEX
-        })
+        this.layout() === ReferralLayout.Bottom
+          ? getCyclicReferralIndex(stepIndex)
+          : getClampedValue({ value: stepIndex, minimum: FIRST_REFERRAL_INDEX, maximum: LAST_REFERRAL_INDEX })
       )
-    )
-  );
+    );
+  });
 
   protected readonly selectedReferralCard = computed(() => getReferralCard(this.selectedReferral()));
 
@@ -180,6 +207,10 @@ export class ReferralPageComponent {
   private readonly isRendered = signal(false);
 
   private readonly isScrollSnapSuspended = signal(false);
+
+  protected readonly isTrackSnapped = computed(
+    () => this.layout() === ReferralLayout.Bottom && this.isRendered() && !this.isScrollSnapSuspended()
+  );
 
   private readonly isLandingPending = signal(false);
 
@@ -244,7 +275,12 @@ export class ReferralPageComponent {
     });
 
     effect(() => {
-      if (!this.isRendered() || this.isScrollSnapSuspended() || this.pageEdgeGestureService.isAbsorbingGestureTail()) {
+      if (
+        this.layout() !== ReferralLayout.Side ||
+        !this.isRendered() ||
+        this.isScrollSnapSuspended() ||
+        this.pageEdgeGestureService.isAbsorbingGestureTail()
+      ) {
         this.removeScrollSnap();
         return;
       }
@@ -286,30 +322,35 @@ export class ReferralPageComponent {
 
     afterNextRender(() => {
       const defaultView = getDefaultView(this.document);
+      const trackElement = this.track().nativeElement;
       const listenerOptions: AddEventListenerOptions = {
         passive: true,
         signal: abortController.signal
       };
-      defaultView.addEventListener(
-        EventName.Scroll,
-        () => {
-          this.measureScrollProgress();
-          this.scrollSettleDebouncer.maybeExecute();
-        },
-        listenerOptions
-      );
+      const handleScroll = (): void => {
+        this.measureScrollProgress();
+        this.scrollSettleDebouncer.maybeExecute();
+      };
+      defaultView.addEventListener(EventName.Scroll, handleScroll, listenerOptions);
+      trackElement.addEventListener(EventName.Scroll, handleScroll, listenerOptions);
       defaultView.addEventListener(
         EventName.Resize,
         () => {
+          const renderedLayout = this.getRenderedLayout();
+          if (renderedLayout === this.layout()) {
+            this.measureScrollProgress();
+            return;
+          }
+
+          this.layout.set(renderedLayout);
+          this.scrollToPosition({ position: this.getStepPosition(this.settledReferral()), behavior: 'instant' });
           this.measureScrollProgress();
         },
         listenerOptions
       );
 
-      defaultView.scrollTo({
-        top: getStepIndex(this.productReferral()) * this.getStepHeight(),
-        behavior: 'instant'
-      });
+      this.layout.set(this.getRenderedLayout());
+      this.scrollToPosition({ position: this.getStepPosition(this.productReferral()), behavior: 'instant' });
       this.measureScrollProgress();
       this.isRendered.set(true);
     });
@@ -326,8 +367,10 @@ export class ReferralPageComponent {
       this.removeScrollSnap();
     }
 
-    const defaultView = getDefaultView(this.document);
-    defaultView.scrollTo({ top: defaultView.scrollY + progressDelta * this.getStepHeight(), behavior: 'instant' });
+    this.scrollToPosition({
+      position: this.getScrollPosition() + progressDelta * this.getStepLength(),
+      behavior: 'instant'
+    });
   }
 
   protected endTurn(): void {
@@ -345,19 +388,23 @@ export class ReferralPageComponent {
   }
 
   protected scrollToReferral(referral: Referral): void {
-    const defaultView = getDefaultView(this.document);
-    const top = Math.min(
-      getStepIndex(referral) * this.getStepHeight(),
-      getScrollMeasurement(this.document).maximumScrollPosition
-    );
+    const stepIndex = Math.round(this.scrollProgress());
+    const targetPosition =
+      this.layout() === ReferralLayout.Bottom
+        ? (stepIndex +
+            ((getStepIndex(referral) - getCyclicReferralIndex(stepIndex) + REFERRALS.length + HALF_REFERRAL_COUNT) %
+              REFERRALS.length) -
+            HALF_REFERRAL_COUNT) *
+          this.getStepLength()
+        : this.getStepPosition(referral);
     this.requestedReferral.set(referral);
     this.pageEdgeGestureService.suspend();
     this.isSettling.set(true);
-    defaultView.scrollTo({
-      top,
+    this.scrollToPosition({
+      position: targetPosition,
       behavior: getReducedMotionMediaQueryList(this.document).matches ? 'instant' : 'smooth'
     });
-    if (Math.abs(defaultView.scrollY - top) > SCROLL_POSITION_TOLERANCE_PIXELS) {
+    if (Math.abs(this.getScrollPosition() - targetPosition) > SCROLL_POSITION_TOLERANCE_PIXELS) {
       return;
     }
 
@@ -375,7 +422,7 @@ export class ReferralPageComponent {
     this.ringExcursionAnimation()?.stop();
     const { keyframes, ...transition } = getExcursion({
       from: this.ringExcursionProgress(),
-      velocityPerMillisecond: scrollVelocityPixelsPerMillisecond / this.getStepHeight(),
+      velocityPerMillisecond: scrollVelocityPixelsPerMillisecond / this.getStepLength(),
       maximumDepth: MAXIMUM_RING_EXCURSION_PROGRESS
     });
     this.ringExcursionAnimation.set(
@@ -401,13 +448,64 @@ export class ReferralPageComponent {
     }
 
     this.settledReferral.set(this.selectedReferral());
+    if (this.layout() !== ReferralLayout.Bottom) {
+      return;
+    }
+
+    const stepIndex = Math.round(this.scrollProgress());
+    const centredStepIndex = MIDDLE_CYCLE_INDEX * REFERRALS.length + getCyclicReferralIndex(stepIndex);
+    if (stepIndex === centredStepIndex) {
+      return;
+    }
+
+    this.scrollToPosition({
+      position: this.getScrollPosition() + (centredStepIndex - stepIndex) * this.getStepLength(),
+      behavior: 'instant'
+    });
+    this.measureScrollProgress();
   }
 
   private measureScrollProgress(): void {
-    this.scrollProgress.set(getDefaultView(this.document).scrollY / this.getStepHeight());
+    this.scrollProgress.set(this.getScrollPosition() / this.getStepLength());
   }
 
-  private getStepHeight(): number {
+  private getRenderedLayout(): ReferralLayout {
+    return this.track().nativeElement.clientWidth > NO_TRACK_WIDTH ? ReferralLayout.Bottom : ReferralLayout.Side;
+  }
+
+  private getScrollPosition(): number {
+    if (this.layout() === ReferralLayout.Bottom) {
+      return this.track().nativeElement.scrollLeft;
+    }
+
+    return getDefaultView(this.document).scrollY;
+  }
+
+  private scrollToPosition({ position, behavior }: ScrollToPositionParameters): void {
+    if (this.layout() === ReferralLayout.Bottom) {
+      this.track().nativeElement.scrollTo({ left: position, behavior });
+      return;
+    }
+
+    getDefaultView(this.document).scrollTo({ top: position, behavior });
+  }
+
+  private getStepPosition(referral: Referral): number {
+    if (this.layout() === ReferralLayout.Bottom) {
+      return (MIDDLE_CYCLE_INDEX * REFERRALS.length + getStepIndex(referral)) * this.getStepLength();
+    }
+
+    return Math.min(
+      getStepIndex(referral) * this.getStepLength(),
+      getScrollMeasurement(this.document).maximumScrollPosition
+    );
+  }
+
+  private getStepLength(): number {
+    if (this.layout() === ReferralLayout.Bottom) {
+      return this.track().nativeElement.clientWidth;
+    }
+
     const firstStep = this.steps().at(FIRST_REFERRAL_INDEX);
     if (firstStep === undefined) {
       throw new Error('Expected the referral page to render its scroll steps');

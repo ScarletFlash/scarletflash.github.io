@@ -1,31 +1,47 @@
-<section class="sticky top-0 -mb-[100dvh] h-dvh overflow-clip [--referral-logo-size:min(15svh,19vw)]">
-  <app-referral-ring
-    class="absolute top-1/2 right-[calc(100%*5/6)] -translate-y-1/2"
-    [progress]="ringProgress()"
-    [selectedReferral]="selectedReferral()"
-    (turnStart)="startTurn()"
-    (turn)="turn($event)"
-    (turnEnd)="endTurn()"
-    (productFocus)="scrollToReferral($event)"
-  />
-
-  <app-referral-information
-    class="absolute top-1/2 right-4 left-[calc(100%/6+var(--referral-logo-size)/2+--spacing(8))] -translate-y-1/2 md:right-16"
-    [referralCard]="selectedReferralCard()"
-  />
-
-  <p
-    class="sr-only"
-    aria-live="polite"
+<section
+  #track
+  class="max-md:flex max-md:h-dvh max-md:snap-x max-md:[scrollbar-width:none] max-md:overflow-x-auto max-md:overflow-y-hidden max-md:overscroll-x-contain md:contents"
+  [class.snap-mandatory]="isTrackSnapped()"
+>
+  <section
+    class="sticky top-0 left-0 h-dvh w-full shrink-0 overflow-clip [--referral-arc-length:calc(var(--referral-logo-size)*2.4)] [--referral-logo-size:min(15svw,19svh)] max-md:-mr-[100%] md:-mb-[100dvh] md:[--referral-logo-size:min(15svh,19vw)]"
   >
-    {{ settledReferralCard().name }}
-  </p>
+    <app-referral-ring
+      class="absolute max-md:top-[calc(100%*5/6)] max-md:left-1/2 max-md:-translate-x-1/2 md:top-1/2 md:right-[calc(100%*5/6)] md:-translate-y-1/2"
+      [layout]="layout()"
+      [progress]="ringProgress()"
+      [selectedReferral]="selectedReferral()"
+      (turnStart)="startTurn()"
+      (turn)="turn($event)"
+      (turnEnd)="endTurn()"
+      (productFocus)="scrollToReferral($event)"
+    />
+
+    <app-referral-information
+      class="absolute inset-x-4 mx-auto max-md:bottom-[calc(100%/6+var(--referral-logo-size)/2+--spacing(8))] md:top-1/2 md:right-16 md:left-[calc(100%/6+var(--referral-logo-size)/2+--spacing(8))] md:mx-0 md:-translate-y-1/2"
+      [referralCard]="selectedReferralCard()"
+    />
+
+    <p
+      class="sr-only"
+      aria-live="polite"
+    >
+      {{ settledReferralCard().name }}
+    </p>
+  </section>
+
+  @for (cycleStep of cycleSteps; track cycleStep) {
+    <section
+      class="h-full w-full shrink-0 snap-start md:hidden"
+      aria-hidden="true"
+    ></section>
+  }
 </section>
 
 @for (referral of referrals; track referral) {
   <section
     #step
-    class="h-svh snap-start last:h-dvh"
+    class="h-svh snap-start last:h-dvh max-md:hidden"
     aria-hidden="true"
   ></section>
 }

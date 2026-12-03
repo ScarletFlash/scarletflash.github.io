@@ -45,6 +45,11 @@ const BLOCKING_MODIFIER_FLAGS = ['altKey', 'ctrlKey', 'metaKey'] as const;
 
 type BlockingModifierFlag = (typeof BLOCKING_MODIFIER_FLAGS)[number];
 
+interface TouchAnchor {
+  readonly clientX: number;
+  readonly clientY: number;
+}
+
 interface TouchSample {
   readonly clientY: number;
   readonly timeStamp: DOMHighResTimeStamp;
@@ -90,7 +95,7 @@ export class PageEdgeGestureService {
 
   private readonly activeTouchAbortController = signal<AbortController | null>(null);
 
-  private readonly touchEdgeAnchorY = signal<number | null>(null);
+  private readonly touchEdgeAnchor = signal<TouchAnchor | null>(null);
 
   private readonly isTouchPushConsumed = signal(false);
 
@@ -290,7 +295,11 @@ export class PageEdgeGestureService {
           },
           activeTouchListenerOptions
         );
-        this.touchEdgeAnchorY.set(isAtPageStart(measurement) || isAtPageEnd(measurement) ? startedTouch.clientY : null);
+        this.touchEdgeAnchor.set(
+          isAtPageStart(measurement) || isAtPageEnd(measurement)
+            ? { clientX: startedTouch.clientX, clientY: startedTouch.clientY }
+            : null
+        );
         this.isTouchPushConsumed.set(false);
         this.lastTouchSample.set({ clientY: startedTouch.clientY, timeStamp: event.timeStamp });
       },
@@ -319,13 +328,19 @@ export class PageEdgeGestureService {
           return;
         }
 
-        const anchorY = this.touchEdgeAnchorY();
-        if (anchorY === null) {
+        const anchor = this.touchEdgeAnchor();
+        if (anchor === null) {
           return;
         }
 
-        const pushDistance = anchorY - activeTouch.clientY;
-        if (Math.abs(pushDistance) < TOUCH_PUSH_THRESHOLD_PIXELS) {
+        const pushDistance = anchor.clientY - activeTouch.clientY;
+        const sidewaysDistance = anchor.clientX - activeTouch.clientX;
+        if (Math.max(Math.abs(pushDistance), Math.abs(sidewaysDistance)) < TOUCH_PUSH_THRESHOLD_PIXELS) {
+          return;
+        }
+
+        if (Math.abs(sidewaysDistance) >= Math.abs(pushDistance)) {
+          this.isTouchPushConsumed.set(true);
           return;
         }
 
@@ -465,7 +480,7 @@ export class PageEdgeGestureService {
 
   public resume(): void {
     this.isSuspended.set(false);
-    this.touchEdgeAnchorY.set(null);
+    this.touchEdgeAnchor.set(null);
     this.recentScrollSamples.set([]);
   }
 
@@ -481,7 +496,7 @@ export class PageEdgeGestureService {
     this.activeTouchAbortController()?.abort();
     this.activeTouchAbortController.set(null);
     this.activeTouchIdentifier.set(null);
-    this.touchEdgeAnchorY.set(null);
+    this.touchEdgeAnchor.set(null);
     this.pageSlideService.release();
   }
 
