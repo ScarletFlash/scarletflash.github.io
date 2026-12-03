@@ -1,4 +1,4 @@
-<section class="sticky top-0 -mb-[100dvh] h-dvh overflow-clip">
+<section class="sticky top-0 -mb-[100dvh] h-dvh overflow-clip [--referral-logo-size:min(15svh,19vw)]">
   <app-referral-ring
     class="absolute top-1/2 right-[calc(100%*5/6)] -translate-y-1/2"
     [progress]="ringProgress()"
@@ -10,7 +10,7 @@
   />
 
   <app-referral-information
-    class="absolute top-1/2 right-4 left-[calc(100%/6+--spacing(14))] -translate-y-1/2 md:right-16"
+    class="absolute top-1/2 right-4 left-[calc(100%/6+var(--referral-logo-size)/2+--spacing(8))] -translate-y-1/2 md:right-16"
     [referralCard]="selectedReferralCard()"
   />
 

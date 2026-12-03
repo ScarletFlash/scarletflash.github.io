@@ -9,7 +9,7 @@
       [style.rotate.deg]="ringProduct.angleDegrees"
     >
       <a
-        class="pointer-events-auto absolute top-1/2 left-full flex size-14 -translate-1/2 items-center justify-center rounded-full outline-offset-2 outline-accent focus-visible:outline-2"
+        class="pointer-events-auto absolute top-1/2 left-full flex w-max -translate-1/2 rounded-full p-2 outline-offset-2 outline-accent focus-visible:outline-2"
         draggable="false"
         queryParamsHandling="preserve"
         [routerLink]="[ringProduct.referral]"
@@ -19,10 +19,11 @@
         (focus)="focusProduct(ringProduct.referral)"
       >
         <img
-          class="pointer-events-none invert"
+          class="pointer-events-none size-(--referral-logo-size) invert transition-opacity duration-300 ease-out motion-reduce:transition-none"
+          [class.opacity-50]="ringProduct.referral !== selectedReferral()"
           draggable="false"
-          width="40"
-          height="40"
+          width="120"
+          height="120"
           priority
           [ngSrc]="ringProduct.card.iconSrc"
           [alt]="ringProduct.card.name"

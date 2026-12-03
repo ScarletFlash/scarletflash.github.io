@@ -67,7 +67,7 @@ const getPointerAngleDegrees = ({ ringDrag, clientX, clientY }: GetPointerAngleD
   templateUrl: './referral-ring.component.html',
   encapsulation: ViewEncapsulation.None,
   host: {
-    class: 'block size-[70svh] touch-none rounded-full',
+    class: 'block size-[140svh] touch-none rounded-full',
     '(pointerdown)': 'grabRing($event)'
   }
 })

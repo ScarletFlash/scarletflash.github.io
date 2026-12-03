@@ -1,12 +1,25 @@
+<ng-template
+  #referralText
+  let-referralCard
+>
+  <h2 class="text-4xl">{{ referralCard.name }}</h2>
+
+  <p class="text-lg text-gray-300">{{ referralCard.description }}</p>
+</ng-template>
+
 <section class="grid">
+  @for (referralCard of referralCards; track referralCard.name) {
+    <section class="invisible col-start-1 row-start-1 flex flex-col gap-2">
+      <ng-container *ngTemplateOutlet="referralText; context: { $implicit: referralCard }" />
+    </section>
+  }
+
   @for (shownReferralCard of shownReferralCards(); track shownReferralCard.name) {
     <section
-      class="col-start-1 row-start-1 flex flex-col gap-2 transition-[opacity,translate] duration-300 ease-out motion-reduce:duration-0 starting:translate-y-4 starting:opacity-0"
-      animate.leave="opacity-0 -translate-y-4"
+      class="col-start-1 row-start-1 flex flex-col gap-2 transition-[opacity,translate] duration-300 ease-out motion-reduce:duration-0 starting:-translate-x-4 starting:opacity-0"
+      animate.leave="opacity-0 translate-x-4"
     >
-      <h2 class="text-4xl">{{ shownReferralCard.name }}</h2>
-
-      <p class="text-lg text-gray-300">{{ shownReferralCard.description }}</p>
+      <ng-container *ngTemplateOutlet="referralText; context: { $implicit: shownReferralCard }" />
     </section>
   }
 </section>
