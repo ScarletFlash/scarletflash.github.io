@@ -42,8 +42,8 @@
 
   <section class="h-10">
     <app-contacts
-      class="fixed inset-x-0 bottom-5 transition-[translate,visibility] duration-350 ease-[cubic-bezier(0.2,1.8,0.4,1)] [view-transition-name:first-screen-contacts] data-aligned:invisible data-aligned:translate-y-[calc(100%+(--spacing(5)))] data-aligned:ease-[cubic-bezier(0.4,-0.9,0.7,0)] motion-reduce:transition-none"
-      [attr.data-aligned]="isFirstScreenAligned() ? '' : null"
+      class="fixed inset-x-0 bottom-5 transition-[translate,visibility] duration-350 ease-[cubic-bezier(0.2,1.8,0.4,1)] [view-transition-name:first-screen-contacts] data-leaving:invisible data-leaving:translate-y-[calc(100%+(--spacing(5)))] data-leaving:ease-[cubic-bezier(0.4,-0.9,0.7,0)] motion-reduce:transition-none"
+      [attr.data-leaving]="isLeaving() ? '' : null"
       [contacts]="contactButtons"
     ></app-contacts>
   </section>

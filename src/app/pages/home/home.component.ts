@@ -74,9 +74,7 @@ export class HomeComponent {
 
   private readonly isScrollStateSynchronized = signal(false);
 
-  protected readonly isFirstScreenAligned = computed(
-    () => this.isScrollStateSynchronized() && this.scrollStateService.isOpeningAligned()
-  );
+  protected readonly isPageLeaving = signal(false);
 
   protected readonly slidingContentScrollDistance = computed(
     () => this.scrollStateService.contentScrollDistanceAfterAlignment() - this.pageSlideService.gridSlideOffset()
@@ -128,6 +126,7 @@ export class HomeComponent {
             throw new Error('Expected every home page route to declare its path');
           }
 
+          this.isPageLeaving.set(true);
           this.scrollStateService.measure();
           await this.waitForNextRender();
           await this.router
@@ -141,6 +140,7 @@ export class HomeComponent {
             .catch((error: unknown) => {
               this.errorHandler.handleError(error);
             });
+          this.isPageLeaving.set(false);
           await this.waitForNextRender();
         }),
         takeUntilDestroyed()

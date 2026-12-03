@@ -34,14 +34,12 @@ export class FirstScreenPageComponent {
 
   protected readonly contactButtons = Array.from(CONTACT_BUTTON_BY_CONTACT).flatMap(getFirstScreenContactButtons);
 
-  protected readonly isFirstScreenAligned = computed(() => {
-    const firstScreenAlignment = this.routerOutletData();
-    if (typeof firstScreenAlignment !== 'boolean') {
-      throw new Error(
-        `Expected the first screen outlet data to be the alignment flag, but got [${String(firstScreenAlignment)}]`
-      );
+  protected readonly isLeaving = computed(() => {
+    const outletData = this.routerOutletData();
+    if (typeof outletData !== 'boolean') {
+      throw new Error(`Expected the first screen outlet data to be the leaving flag, but got [${String(outletData)}]`);
     }
 
-    return firstScreenAlignment;
+    return outletData;
   });
 }

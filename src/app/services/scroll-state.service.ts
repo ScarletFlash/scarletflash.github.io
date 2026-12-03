@@ -102,8 +102,6 @@ export class ScrollStateService {
     () => FULL_AUTO_MOVEMENT_SPEED_FACTOR - this.openingTiltProgress()
   );
 
-  public readonly isOpeningAligned = computed(() => this.openingTiltProgress() === MAXIMUM_PROGRESS);
-
   public readonly contentScrollDistanceAfterAlignment = computed(
     () =>
       this.landingContentScrollDistance() +
