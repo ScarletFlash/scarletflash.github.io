@@ -41,7 +41,6 @@ import { NO_ENERGY } from './no-energy';
 import { WAVE_SLOT_COUNT } from './wave-slot-count';
 
 const RESIZE_OBSERVER_ENTRIES_DEBOUNCE_TIME_MILLISECONDS = 250;
-const MAXIMUM_PIXEL_RATIO = 2;
 const ACCENT_COLOR_PROPERTY_NAME = '--accent-color';
 const FLOAT_COLOR_BUFFER_EXTENSION_NAME = 'EXT_color_buffer_float';
 const STROKE_WIDTH = 10;
@@ -60,6 +59,10 @@ const STOPPED_AUTO_MOVEMENT_DISTANCE_PER_MILLISECOND = 0;
 const TILT_SPRING_STIFFNESS = 120;
 const TILT_SPRING_DAMPING = 14;
 const TILT_SPRING_MASS = 1;
+const LINE_REDUCTION_SPRING_OPTIONS: SpringOptions = {
+  visualDuration: 0.9,
+  bounce: 0
+};
 const NO_POINTER_RELEASE_TIME_STAMP = Infinity;
 const NO_PRESS_START_TIME_STAMP = Infinity;
 const NO_PRESS_DURATION_MILLISECONDS = 0;
@@ -99,6 +102,7 @@ interface BackgroundSceneParameters {
   readonly cellGlowHeightFraction: number;
   readonly cellGlowLeanDegrees: number;
   readonly initialTargetTilt: number;
+  readonly initialTargetLineReduction: number;
   readonly errorHandler: ErrorHandler;
 }
 
@@ -107,6 +111,7 @@ interface BackgroundSceneFrame {
   readonly targetTilt: number;
   readonly autoMovementSpeedFactor: number;
   readonly contentScrollDistance: number;
+  readonly targetLineReduction: number;
 }
 
 interface ClientPoint {
@@ -163,6 +168,10 @@ export class BackgroundScene {
 
   private readonly springTiltMotionValue: MotionValue<number>;
 
+  private readonly targetLineReductionMotionValue: MotionValue<number>;
+
+  private readonly springLineReductionMotionValue: MotionValue<number>;
+
   private readonly getChargeLevel: SingleTransformer<number, number>;
 
   private readonly getDentStrength: SingleTransformer<number, number>;
@@ -215,6 +224,7 @@ export class BackgroundScene {
     cellGlowHeightFraction,
     cellGlowLeanDegrees,
     initialTargetTilt,
+    initialTargetLineReduction,
     errorHandler
   }: BackgroundSceneParameters) {
     const ownerDocument = canvas.ownerDocument;
@@ -267,6 +277,11 @@ export class BackgroundScene {
       damping: TILT_SPRING_DAMPING,
       mass: TILT_SPRING_MASS
     });
+    this.targetLineReductionMotionValue = motionValue(initialTargetLineReduction);
+    this.springLineReductionMotionValue = springValue(
+      this.targetLineReductionMotionValue,
+      LINE_REDUCTION_SPRING_OPTIONS
+    );
 
     this.getChargeLevel = interpolate(
       [NO_PRESS_DURATION_MILLISECONDS, cellChargeDurationMilliseconds],
@@ -451,11 +466,13 @@ export class BackgroundScene {
     timeStamp,
     targetTilt,
     autoMovementSpeedFactor,
-    contentScrollDistance
+    contentScrollDistance,
+    targetLineReduction
   }: BackgroundSceneFrame): void {
     const isReducedMotionPreferred = this.reducedMotionMediaQueryList.matches;
 
     this.targetTiltMotionValue.set(targetTilt);
+    this.targetLineReductionMotionValue.set(targetLineReduction);
 
     this.timer.update(timeStamp);
     const elapsedTimeMilliseconds = this.timer.getDelta() * MILLISECONDS_PER_SECOND;
@@ -501,7 +518,8 @@ export class BackgroundScene {
       timeStamp,
       chargeLevel,
       chargeHeightLevel: isReducedMotionPreferred ? FULL_ENERGY : chargeLevel,
-      waves: this.waves
+      waves: this.waves,
+      lineReduction: this.springLineReductionMotionValue.get()
     });
     this.fillMaterial.setFrameState({
       elapsedTimeMilliseconds,
@@ -535,6 +553,8 @@ export class BackgroundScene {
     this.timer.dispose();
     this.springTiltMotionValue.destroy();
     this.targetTiltMotionValue.destroy();
+    this.springLineReductionMotionValue.destroy();
+    this.targetLineReductionMotionValue.destroy();
     this.springDentStrengthMotionValue.destroy();
     this.targetDentStrengthMotionValue.destroy();
     this.fillMaterial.dispose();
@@ -561,7 +581,7 @@ export class BackgroundScene {
   }
 
   private applyPixelRatio(): void {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAXIMUM_PIXEL_RATIO));
+    this.renderer.setPixelRatio(window.devicePixelRatio);
   }
 
   private observePixelRatioChange(): void {

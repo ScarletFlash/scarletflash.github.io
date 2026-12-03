@@ -65,6 +65,8 @@ export class BackgroundComponent {
 
   public readonly contentScrollDistance = input.required<Signal<number>>();
 
+  public readonly lineReduction = input.required<Signal<number>>();
+
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
 
   private readonly componentElementRef = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -147,6 +149,7 @@ export class BackgroundComponent {
         cellGlowHeightFraction,
         cellGlowLeanDegrees,
         initialTargetTilt: this.tilt()(),
+        initialTargetLineReduction: this.lineReduction()(),
         errorHandler
       });
 
@@ -161,7 +164,8 @@ export class BackgroundComponent {
               timeStamp: animationFrame.timestamp,
               targetTilt: this.tilt()(),
               autoMovementSpeedFactor: this.autoMovementSpeedFactor()(),
-              contentScrollDistance: this.contentScrollDistance()()
+              contentScrollDistance: this.contentScrollDistance()(),
+              targetLineReduction: this.lineReduction()()
             });
           },
           error: (error: unknown) => {

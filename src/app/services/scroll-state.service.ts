@@ -23,6 +23,8 @@ const FLOOR_TILT = 1;
 const FULL_AUTO_MOVEMENT_SPEED_FACTOR = 1;
 const NO_CONTENT_SCROLL_DISTANCE = 0;
 const NO_PAGE_SLIDE_DISTANCE = 0;
+const NO_LINE_REDUCTION = 0;
+const FULL_LINE_REDUCTION = 1;
 
 const validateBackgroundMotion = type.valueOf(BackgroundMotion);
 
@@ -100,6 +102,10 @@ export class ScrollStateService {
 
   public readonly autoMovementSpeedFactor = computed(
     () => FULL_AUTO_MOVEMENT_SPEED_FACTOR - this.openingTiltProgress()
+  );
+
+  public readonly lineReduction = computed(() =>
+    this.backgroundMotion() === BackgroundMotion.Content ? FULL_LINE_REDUCTION : NO_LINE_REDUCTION
   );
 
   public readonly contentScrollDistanceAfterAlignment = computed(

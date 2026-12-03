@@ -16,6 +16,7 @@ import {
   min,
   mix,
   mod,
+  round,
   screenUV,
   select,
   smoothstep,
@@ -83,6 +84,7 @@ interface BackgroundGridPassFrameState {
   readonly chargeLevel: number;
   readonly chargeHeightLevel: number;
   readonly waves: readonly BackgroundWave[];
+  readonly lineReduction: number;
 }
 
 interface DentedPoint {
@@ -177,6 +179,11 @@ const HORIZONTAL_SMOOTHNESS_FACTOR = 0.7;
 const SMOOTHNESS_FACTOR_BY_AXIS = vec2(VERTICAL_SMOOTHNESS_FACTOR, HORIZONTAL_SMOOTHNESS_FACTOR);
 const PIXEL_FOOTPRINT_SMOOTHNESS_FACTOR = 0.5;
 const CELL_CENTER_OFFSET = 0.5;
+const CROSSING_LINE_BRIGHTNESS = 0.5;
+const PIXEL_CENTER_OFFSET = 0.5;
+const MINIMUM_LINE_PIXEL_WIDTH = 1;
+const CROSSING_EXTENSION_PIXEL_COUNT = 1;
+const PIXEL_SNAPPING_TOLERANCE = 0.01;
 const MINIMUM_DIVISOR_MAGNITUDE = 0.0001;
 const NO_GLOW = 0;
 const NO_GLOW_NODE = float(NO_GLOW);
@@ -222,6 +229,8 @@ export class BackgroundGridPass {
   private readonly glowLeanTangent: Node<'float'>;
 
   private readonly chargeLevel = uniform(0);
+
+  private readonly lineReduction = uniform(0);
 
   private readonly chargeHeightLevel = uniform(0);
 
@@ -321,7 +330,25 @@ export class BackgroundGridPass {
             .sub(smoothstep(drawnHalfWidth.sub(smoothWidth), drawnHalfWidth.add(smoothWidth), lineDistance))
             .mul(this.strokeHalfWidth)
             .div(drawnHalfWidth);
-          const gridFactor = min(1, lineFactor.x.add(lineFactor.y));
+          const linePixelHalfWidth = max(
+            round(drawnHalfWidth.div(planeFootprint).div(HALF_FACTOR)),
+            MINIMUM_LINE_PIXEL_WIDTH
+          ).mul(HALF_FACTOR);
+          const signedLinePixelOffset = cellPosition.sub(round(cellPosition)).mul(cellSize).div(planeFootprint);
+          const linePixelDistance = abs(
+            floor(signedLinePixelOffset.sub(linePixelHalfWidth).add(PIXEL_SNAPPING_TOLERANCE))
+              .add(PIXEL_CENTER_OFFSET)
+              .add(linePixelHalfWidth)
+          );
+          const crossingStrokeFactor = float(1).sub(step(linePixelHalfWidth, linePixelDistance));
+          const crossingFactor = float(1).sub(
+            step(linePixelHalfWidth.add(CROSSING_EXTENSION_PIXEL_COUNT), linePixelDistance)
+          );
+          const crossingLineFactor = min(
+            1,
+            crossingStrokeFactor.x.mul(crossingFactor.y).add(crossingStrokeFactor.y.mul(crossingFactor.x))
+          ).mul(CROSSING_LINE_BRIGHTNESS);
+          const gridFactor = mix(min(1, lineFactor.x.add(lineFactor.y)), crossingLineFactor, this.lineReduction);
           const dentShadingFactor = float(1).sub(this.dentShading.mul(dentedPoint.strength));
           const storedFill = getStoredFillLevel({
             fillState: this.fillState,
@@ -495,7 +522,8 @@ export class BackgroundGridPass {
     timeStamp,
     chargeLevel,
     chargeHeightLevel,
-    waves
+    waves,
+    lineReduction
   }: BackgroundGridPassFrameState): void {
     if (waves.length > WAVE_SLOT_COUNT) {
       throw new Error(`Expected at most [${WAVE_SLOT_COUNT}] waves, but got [${waves.length}]`);
@@ -506,6 +534,7 @@ export class BackgroundGridPass {
     this.dentStrength.value = dentStrength;
     this.chargeLevel.value = chargeLevel;
     this.chargeHeightLevel.value = chargeHeightLevel;
+    this.lineReduction.value = lineReduction;
     this.waveCount.value = waves.length;
     waves.forEach((wave: BackgroundWave, slot: number) => {
       this.wavePointerPositionValues[slot].copy(wave.pointerPosition);
