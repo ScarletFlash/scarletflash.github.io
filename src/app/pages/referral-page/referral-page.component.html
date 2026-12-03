@@ -1,7 +1,7 @@
 <section class="sticky top-0 -mb-[100dvh] h-dvh overflow-clip">
   <app-referral-ring
     class="absolute top-1/2 right-[calc(100%*5/6)] -translate-y-1/2"
-    [progress]="scrollProgress()"
+    [progress]="ringProgress()"
     [selectedReferral]="selectedReferral()"
     (turnStart)="startTurn()"
     (turn)="turn($event)"

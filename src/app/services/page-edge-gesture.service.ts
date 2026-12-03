@@ -6,6 +6,7 @@ import { EventName } from '../../declarations/enums/event-name.enum';
 import { KeyboardKey } from '../../declarations/enums/keyboard-key.enum';
 import { PageDirection } from '../../declarations/enums/page-direction.enum';
 import { PointerType } from '../../declarations/enums/pointer-type.enum';
+import { type PageEdgeStop } from '../../declarations/interfaces/page-edge-stop.interface';
 import { type PageNavigationInformation } from '../../declarations/interfaces/page-navigation-information.interface';
 import { type ScrollMeasurement } from '../../declarations/interfaces/scroll-measurement.interface';
 import { getScrollMeasurement } from '../../utilities/get-scroll-measurement.utility';
@@ -17,6 +18,7 @@ const NO_DISTANCE = 0;
 const TOUCH_PUSH_THRESHOLD_PIXELS = 24;
 const MOMENTUM_PUSH_MINIMUM_VELOCITY_PIXELS_PER_MILLISECOND = 4;
 const SCROLL_VELOCITY_WINDOW_MILLISECONDS = 100;
+const ARRIVAL_INTERVAL_SAMPLE_OFFSET = -2;
 const WHEEL_DRIVE_WINDOW_MILLISECONDS = 100;
 const SINGLE_TOUCH_COUNT = 1;
 const INTERACTIVE_ELEMENT_SELECTOR =
@@ -77,7 +79,13 @@ export class PageEdgeGestureService {
 
   public readonly pushes = this.edgePushes.pipe(filter(() => !this.isSuspended() && !this.isAbsorbingGestureTail()));
 
+  private readonly edgeStopEvents = new Subject<PageEdgeStop>();
+
   private readonly activeTouchIdentifier = signal<number | null>(null);
+
+  public readonly edgeStops = this.edgeStopEvents.pipe(
+    filter(() => !this.isSuspended() && !this.isAbsorbingGestureTail() && this.activeTouchIdentifier() === null)
+  );
 
   private readonly activeTouchAbortController = signal<AbortController | null>(null);
 
@@ -105,6 +113,8 @@ export class PageEdgeGestureService {
   private readonly isWheelGestureActive = signal(false);
 
   private readonly isKeyRepeatAbsorbed = signal(false);
+
+  private readonly isMomentumStoppedAtEdges = signal(false);
 
   public observe(): void {
     const abortController = new AbortController();
@@ -158,7 +168,11 @@ export class PageEdgeGestureService {
 
         const [, verticalVelocity]: VectorXYZ = axisVelocity;
         const velocityPixelsPerMillisecond = Math.abs(verticalVelocity);
-        if (!isStart && velocityPixelsPerMillisecond < MOMENTUM_PUSH_MINIMUM_VELOCITY_PIXELS_PER_MILLISECOND) {
+        if (
+          !isStart &&
+          (this.isMomentumStoppedAtEdges() ||
+            velocityPixelsPerMillisecond < MOMENTUM_PUSH_MINIMUM_VELOCITY_PIXELS_PER_MILLISECOND)
+        ) {
           return;
         }
 
@@ -199,18 +213,28 @@ export class PageEdgeGestureService {
         const scrollDistance = measurement.scrollPosition - oldestScrollSample.scrollPosition;
         const velocityPixelsPerMillisecond =
           Math.abs(scrollDistance) / (event.timeStamp - oldestScrollSample.timeStamp);
-        if (
-          !this.isMomentumScrollInput() ||
-          velocityPixelsPerMillisecond < MOMENTUM_PUSH_MINIMUM_VELOCITY_PIXELS_PER_MILLISECOND
-        ) {
-          return;
-        }
-
         const pushedDirection = PageEdgeGestureService.getPushedDirection({
           requestedDirection: PageEdgeGestureService.getRequestedDirection(scrollDistance),
           measurement
         });
-        if (pushedDirection === null) {
+        if (!this.isMomentumScrollInput() || pushedDirection === null) {
+          return;
+        }
+
+        if (this.isMomentumStoppedAtEdges()) {
+          const [arrivalStartScrollSample = oldestScrollSample]: readonly ScrollSample[] =
+            recentScrollSamples.slice(ARRIVAL_INTERVAL_SAMPLE_OFFSET);
+          this.recentScrollSamples.set([]);
+          this.edgeStopEvents.next({
+            direction: pushedDirection,
+            velocityPixelsPerMillisecond:
+              Math.abs(measurement.scrollPosition - arrivalStartScrollSample.scrollPosition) /
+              (event.timeStamp - arrivalStartScrollSample.timeStamp)
+          });
+          return;
+        }
+
+        if (velocityPixelsPerMillisecond < MOMENTUM_PUSH_MINIMUM_VELOCITY_PIXELS_PER_MILLISECOND) {
           return;
         }
 
@@ -395,6 +419,7 @@ export class PageEdgeGestureService {
       abortController.abort();
       this.releaseGestureTail();
       this.edgePushes.complete();
+      this.edgeStopEvents.complete();
       this.gestureStartEvents.complete();
     });
   }
@@ -424,6 +449,14 @@ export class PageEdgeGestureService {
 
     this.gestureTailSource.set(null);
     this.renderer.removeClass(this.documentElement, DocumentElementClass.GestureTailLock);
+  }
+
+  public stopMomentumAtEdges(): void {
+    this.isMomentumStoppedAtEdges.set(true);
+  }
+
+  public releaseMomentumAtEdges(): void {
+    this.isMomentumStoppedAtEdges.set(false);
   }
 
   public resume(): void {
