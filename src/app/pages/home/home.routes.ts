@@ -5,6 +5,7 @@ import { FIRST_REFERRAL_INDEX } from '../../../declarations/constants/first-refe
 import { LAST_REFERRAL_INDEX } from '../../../declarations/constants/last-referral-index';
 import { PRODUCT_ROUTE_PATH_SEGMENT } from '../../../declarations/constants/product-route-path-segment';
 import { REFERRALS } from '../../../declarations/constants/referrals';
+import { BackgroundFill } from '../../../declarations/enums/background-fill.enum';
 import { BackgroundGrid } from '../../../declarations/enums/background-grid.enum';
 import { BackgroundMotion } from '../../../declarations/enums/background-motion.enum';
 import { PageDirection } from '../../../declarations/enums/page-direction.enum';
@@ -40,7 +41,8 @@ export const homeRoutes: Routes = [
         data: {
           [RouteDataKey.Background]: {
             motion: BackgroundMotion.Opening,
-            grid: BackgroundGrid.Lines
+            grid: BackgroundGrid.Lines,
+            fill: BackgroundFill.Full
           } satisfies PageBackground,
           [RouteDataKey.RestingEdge]: PageEdge.Start
         }
@@ -53,7 +55,7 @@ export const homeRoutes: Routes = [
       //       ({ SibePageComponent }: typeof SibePageComponentModule) => SibePageComponent
       //     ),
       //   data: {
-      //     [RouteDataKey.Background]: { motion: BackgroundMotion.Content, grid: BackgroundGrid.Crossings } satisfies PageBackground,
+      //     [RouteDataKey.Background]: { motion: BackgroundMotion.Content, grid: BackgroundGrid.Crossings, fill: BackgroundFill.Dimmed } satisfies PageBackground,
       //     [RouteDataKey.RestingEdge]: PageEdge.Start
       //   }
       // },
@@ -65,7 +67,7 @@ export const homeRoutes: Routes = [
       //       ({ BimeisterPageComponent }: typeof BimeisterPageComponentModule) => BimeisterPageComponent
       //     ),
       //   data: {
-      //     [RouteDataKey.Background]: { motion: BackgroundMotion.Content, grid: BackgroundGrid.Crossings } satisfies PageBackground,
+      //     [RouteDataKey.Background]: { motion: BackgroundMotion.Content, grid: BackgroundGrid.Crossings, fill: BackgroundFill.Dimmed } satisfies PageBackground,
       //     [RouteDataKey.RestingEdge]: PageEdge.Start
       //   }
       // },
@@ -79,7 +81,8 @@ export const homeRoutes: Routes = [
         data: {
           [RouteDataKey.Background]: {
             motion: BackgroundMotion.Content,
-            grid: BackgroundGrid.Crossings
+            grid: BackgroundGrid.Crossings,
+            fill: BackgroundFill.Dimmed
           } satisfies PageBackground,
           [RouteDataKey.RestingEdge]: PageEdge.Start
         },
@@ -121,7 +124,8 @@ export const homeRoutes: Routes = [
         data: {
           [RouteDataKey.Background]: {
             motion: BackgroundMotion.Closing,
-            grid: BackgroundGrid.Lines
+            grid: BackgroundGrid.Lines,
+            fill: BackgroundFill.Full
           } satisfies PageBackground,
           [RouteDataKey.RestingEdge]: PageEdge.End
         }

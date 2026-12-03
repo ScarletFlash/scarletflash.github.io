@@ -3,4 +3,5 @@ export interface BackgroundState {
   readonly autoMovementSpeedFactor: number;
   readonly contentScrollDistance: number;
   readonly lineReduction: number;
+  readonly fillBrightness: number;
 }

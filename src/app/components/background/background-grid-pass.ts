@@ -85,6 +85,7 @@ interface BackgroundGridPassFrameState {
   readonly chargeHeightLevel: number;
   readonly waves: readonly BackgroundWave[];
   readonly lineReduction: number;
+  readonly fillBrightness: number;
 }
 
 interface DentedPoint {
@@ -232,6 +233,8 @@ export class BackgroundGridPass {
 
   private readonly lineReduction = uniform(0);
 
+  private readonly fillBrightness = uniform(1);
+
   private readonly chargeHeightLevel = uniform(0);
 
   private readonly waveStepDurationMilliseconds: Node<'float'>;
@@ -361,9 +364,11 @@ export class BackgroundGridPass {
           const getFragmentColor = ({ glow, waveFill }: GridGlow): Node<'vec4'> => {
             const fillAlpha = min(max(easedFill, waveFill).mul(dentShadingFactor), 1);
             const lineAlpha = min(gridFactor.mul(dentShadingFactor), 1);
-            const planeAlpha = lineAlpha.add(fillAlpha.mul(float(1).sub(lineAlpha))).mul(planePoint.visibility);
+            const lineCoverage = lineAlpha.mul(planePoint.visibility);
+            const fillCoverage = fillAlpha.mul(float(1).sub(lineAlpha)).mul(planePoint.visibility);
+            const lightCoverage = min(fillCoverage.add(glow), 1).mul(this.fillBrightness);
 
-            return vec4(this.strokeColor, min(planeAlpha.add(glow), 1));
+            return vec4(this.strokeColor, min(lineCoverage.add(lightCoverage), 1));
           };
 
           if (glowScope === GlowScope.None) {
@@ -523,7 +528,8 @@ export class BackgroundGridPass {
     chargeLevel,
     chargeHeightLevel,
     waves,
-    lineReduction
+    lineReduction,
+    fillBrightness
   }: BackgroundGridPassFrameState): void {
     if (waves.length > WAVE_SLOT_COUNT) {
       throw new Error(`Expected at most [${WAVE_SLOT_COUNT}] waves, but got [${waves.length}]`);
@@ -535,6 +541,7 @@ export class BackgroundGridPass {
     this.chargeLevel.value = chargeLevel;
     this.chargeHeightLevel.value = chargeHeightLevel;
     this.lineReduction.value = lineReduction;
+    this.fillBrightness.value = fillBrightness;
     this.waveCount.value = waves.length;
     waves.forEach((wave: BackgroundWave, slot: number) => {
       this.wavePointerPositionValues[slot].copy(wave.pointerPosition);

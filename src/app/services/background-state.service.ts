@@ -1,6 +1,7 @@
 import { DOCUMENT, Service, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { type Route } from '@angular/router';
+import { BackgroundFill } from '../../declarations/enums/background-fill.enum';
 import { BackgroundGrid } from '../../declarations/enums/background-grid.enum';
 import { BackgroundMotion } from '../../declarations/enums/background-motion.enum';
 import { RouteDataKey } from '../../declarations/enums/route-data-key.enum';
@@ -23,6 +24,12 @@ const FULL_LINE_REDUCTION = 1;
 const LINE_REDUCTION_BY_GRID: Readonly<Record<BackgroundGrid, number>> = {
   [BackgroundGrid.Lines]: NO_LINE_REDUCTION,
   [BackgroundGrid.Crossings]: FULL_LINE_REDUCTION
+};
+const FULL_FILL_BRIGHTNESS = 1;
+const DIMMED_FILL_BRIGHTNESS = 0.5;
+const FILL_BRIGHTNESS_BY_FILL: Readonly<Record<BackgroundFill, number>> = {
+  [BackgroundFill.Full]: FULL_FILL_BRIGHTNESS,
+  [BackgroundFill.Dimmed]: DIMMED_FILL_BRIGHTNESS
 };
 
 function getPageBackground(pageRoute: Route): PageBackground {
@@ -65,7 +72,8 @@ export class BackgroundStateService {
     tilt: FLOOR_TILT - this.openingTiltProgress() - this.closingTiltProgress(),
     autoMovementSpeedFactor: FULL_AUTO_MOVEMENT_SPEED_FACTOR - this.openingTiltProgress(),
     contentScrollDistance: this.contentScrollDistance() - this.pageSlideService.remainingSlideDistance(),
-    lineReduction: LINE_REDUCTION_BY_GRID[this.pageBackground().grid]
+    lineReduction: LINE_REDUCTION_BY_GRID[this.pageBackground().grid],
+    fillBrightness: FILL_BRIGHTNESS_BY_FILL[this.pageBackground().fill]
   }));
 
   constructor() {

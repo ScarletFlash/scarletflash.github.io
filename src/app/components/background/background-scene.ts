@@ -61,7 +61,7 @@ const STOPPED_AUTO_MOVEMENT_DISTANCE_PER_MILLISECOND = 0;
 const TILT_SPRING_STIFFNESS = 120;
 const TILT_SPRING_DAMPING = 14;
 const TILT_SPRING_MASS = 1;
-const LINE_REDUCTION_SPRING_OPTIONS: SpringOptions = {
+const PAGE_APPEARANCE_SPRING_OPTIONS: SpringOptions = {
   visualDuration: 0.9,
   bounce: 0
 };
@@ -170,6 +170,10 @@ export class BackgroundScene {
   private readonly targetLineReductionMotionValue: MotionValue<number>;
 
   private readonly springLineReductionMotionValue: MotionValue<number>;
+
+  private readonly targetFillBrightnessMotionValue: MotionValue<number>;
+
+  private readonly springFillBrightnessMotionValue: MotionValue<number>;
 
   private readonly getChargeLevel: SingleTransformer<number, number>;
 
@@ -281,7 +285,12 @@ export class BackgroundScene {
     this.targetLineReductionMotionValue = motionValue(initialState.lineReduction);
     this.springLineReductionMotionValue = springValue(
       this.targetLineReductionMotionValue,
-      LINE_REDUCTION_SPRING_OPTIONS
+      PAGE_APPEARANCE_SPRING_OPTIONS
+    );
+    this.targetFillBrightnessMotionValue = motionValue(initialState.fillBrightness);
+    this.springFillBrightnessMotionValue = springValue(
+      this.targetFillBrightnessMotionValue,
+      PAGE_APPEARANCE_SPRING_OPTIONS
     );
 
     this.getChargeLevel = interpolate(
@@ -468,12 +477,14 @@ export class BackgroundScene {
     tilt,
     autoMovementSpeedFactor,
     contentScrollDistance,
-    lineReduction
+    lineReduction,
+    fillBrightness
   }: BackgroundSceneFrame): void {
     const isReducedMotionPreferred = this.reducedMotionMediaQueryList.matches;
 
     this.targetTiltMotionValue.set(tilt);
     this.targetLineReductionMotionValue.set(lineReduction);
+    this.targetFillBrightnessMotionValue.set(fillBrightness);
 
     this.timer.update(timeStamp);
     const elapsedTimeMilliseconds = this.timer.getDelta() * MILLISECONDS_PER_SECOND;
@@ -520,7 +531,8 @@ export class BackgroundScene {
       chargeLevel,
       chargeHeightLevel: isReducedMotionPreferred ? FULL_ENERGY : chargeLevel,
       waves: this.waves,
-      lineReduction: this.springLineReductionMotionValue.get()
+      lineReduction: this.springLineReductionMotionValue.get(),
+      fillBrightness: this.springFillBrightnessMotionValue.get()
     });
     this.fillMaterial.setFrameState({
       elapsedTimeMilliseconds,
@@ -556,6 +568,8 @@ export class BackgroundScene {
     this.targetTiltMotionValue.destroy();
     this.springLineReductionMotionValue.destroy();
     this.targetLineReductionMotionValue.destroy();
+    this.springFillBrightnessMotionValue.destroy();
+    this.targetFillBrightnessMotionValue.destroy();
     this.springDentStrengthMotionValue.destroy();
     this.targetDentStrengthMotionValue.destroy();
     this.fillMaterial.dispose();
