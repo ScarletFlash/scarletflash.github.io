@@ -18,7 +18,7 @@ import { DocumentElementClass } from '../../declarations/enums/document-element-
 import { EventName } from '../../declarations/enums/event-name.enum';
 import { Opacity } from '../../declarations/enums/opacity.enum';
 import { type PageSlideExitParticipant } from '../../declarations/interfaces/page-slide-exit-participant.interface';
-import { type PageSlideExitPreparation } from '../../declarations/interfaces/page-slide-exit-preparation.interface';
+import { type PageSlideItemPreparation } from '../../declarations/interfaces/page-slide-item-preparation.interface';
 import { getClampedValue } from '../../utilities/get-clamped-value.utility';
 import { getDefaultView } from '../../utilities/get-default-view.utility';
 import { getPageNavigationInformation } from '../../utilities/get-page-navigation-information.utility';
@@ -62,7 +62,8 @@ const NO_TRANSLATE_AXES: readonly string[] = [ZERO_LENGTH, ZERO_LENGTH, ZERO_LEN
 const TRANSLATE_AXIS_PATTERN = /(?:[^\s()]+|\((?:[^()]|\([^()]*\))*\))+/g;
 const VIEW_TRANSITION_NAME_PROPERTY = 'view-transition-name';
 const EXIT_VIEW_TRANSITION_NAME_PREFIX = 'page-slide-exit-';
-const GLASS_SURFACE_VIEW_TRANSITION_NAME_PREFIX = 'page-slide-glass-';
+const ENTRANCE_VIEW_TRANSITION_NAME_PREFIX = 'page-slide-entrance-';
+const LAYER_VIEW_TRANSITION_NAME_PREFIX = 'page-slide-layer-';
 const VIEW_TRANSITION_PSEUDO_ELEMENT_PREFIX = '::view-transition';
 
 interface NamedElement {
@@ -70,7 +71,7 @@ interface NamedElement {
   readonly name: string;
 }
 
-interface NamedGlassSurface extends NamedElement {
+interface NamedLayer extends NamedElement {
   readonly backdropFilter: string;
   readonly borderRadius: string;
 }
@@ -80,8 +81,21 @@ interface NameElementParameters {
   readonly namePrefix: string;
 }
 
-interface GetGlassSurfaceAnimationsParameters {
-  readonly glassSurface: NamedGlassSurface;
+interface GetLayerAnimationsParameters {
+  readonly layer: NamedLayer;
+  readonly imagePseudoElement: ViewTransitionPseudoElement;
+  readonly fromShift: number;
+  readonly toShift: number;
+  readonly options: KeyframeAnimationOptions;
+}
+
+interface GetItemGroupsParameters {
+  readonly namedItems: NamedItems;
+  readonly layers: readonly NamedLayer[];
+}
+
+interface GetItemAnimationsParameters {
+  readonly names: readonly string[];
   readonly imagePseudoElement: ViewTransitionPseudoElement;
   readonly fromShift: number;
   readonly toShift: number;
@@ -95,9 +109,14 @@ interface CapturedAnimation {
   readonly currentTime: number;
 }
 
-interface NamedExit {
-  readonly preparation: PageSlideExitPreparation;
+interface NamedItems {
+  readonly preparation: PageSlideItemPreparation;
   readonly names: readonly string[];
+}
+
+interface ItemPlayback {
+  readonly preparation: PageSlideItemPreparation;
+  readonly itemGroups: readonly (readonly string[])[];
 }
 
 interface ContinuedAnimation {
@@ -117,7 +136,7 @@ interface DrivenSlide {
 interface SlideAnimations {
   readonly drivenAnimations: readonly Animation[];
   readonly continuedAnimations: readonly Animation[];
-  readonly exitAnimations: readonly AnimationPlaybackControls[];
+  readonly itemAnimations: readonly AnimationPlaybackControls[];
 }
 
 @Service()
@@ -167,9 +186,11 @@ export class PageSlideService {
 
   private readonly backgroundElement = signal<Element | null>(null);
 
-  private readonly glassSurfaces = new Set<Element>();
+  private readonly layers = new Set<Element>();
 
-  private readonly enteringGlassSurfaces = signal<readonly NamedElement[]>([]);
+  private readonly enteringLayers = signal<readonly NamedElement[]>([]);
+
+  private readonly entrances = signal<readonly NamedItems[]>([]);
 
   private viewTransitionNameCount = 0;
 
@@ -221,22 +242,37 @@ export class PageSlideService {
     this.exitParticipants.delete(participant);
   }
 
-  public addGlassSurface(element: Element): void {
-    this.glassSurfaces.add(element);
+  public addLayer(element: Element): void {
+    this.layers.add(element);
     if (this.runningTransition() === null) {
       return;
     }
 
-    this.enteringGlassSurfaces.update((enteringGlassSurfaces: readonly NamedElement[]) =>
-      enteringGlassSurfaces.concat({
+    this.enteringLayers.update((enteringLayers: readonly NamedElement[]) =>
+      enteringLayers.concat({
         element,
-        name: this.nameElement({ element, namePrefix: GLASS_SURFACE_VIEW_TRANSITION_NAME_PREFIX })
+        name: this.nameElement({ element, namePrefix: LAYER_VIEW_TRANSITION_NAME_PREFIX })
       })
     );
   }
 
-  public removeGlassSurface(element: Element): void {
-    this.glassSurfaces.delete(element);
+  public removeLayer(element: Element): void {
+    this.layers.delete(element);
+  }
+
+  public addEntrance(preparation: PageSlideItemPreparation): void {
+    if (this.runningTransition() === null || this.slideAnimations() !== null) {
+      return;
+    }
+
+    this.entrances.update((entrances: readonly NamedItems[]) =>
+      entrances.concat({
+        preparation,
+        names: preparation.elements.map((element: Element) =>
+          this.nameElement({ element, namePrefix: ENTRANCE_VIEW_TRANSITION_NAME_PREFIX })
+        )
+      })
+    );
   }
 
   public setPageContentElement(element: Element | null): void {
@@ -400,9 +436,9 @@ export class PageSlideService {
         };
       }
     );
-    const namedExits: readonly NamedExit[] = Array.from(
+    const namedExits: readonly NamedItems[] = Array.from(
       this.exitParticipants,
-      (participant: PageSlideExitParticipant): NamedExit => {
+      (participant: PageSlideExitParticipant): NamedItems => {
         const preparation = participant.prepareExit();
 
         return {
@@ -413,16 +449,21 @@ export class PageSlideService {
         };
       }
     );
-    const leavingGlassSurfaces = Array.from(this.glassSurfaces, (element: Element): NamedGlassSurface =>
-      PageSlideService.getNamedGlassSurface({
+    const leavingLayers = Array.from(this.layers, (element: Element): NamedLayer =>
+      PageSlideService.getNamedLayer({
         element,
-        name: this.nameElement({ element, namePrefix: GLASS_SURFACE_VIEW_TRANSITION_NAME_PREFIX })
+        name: this.nameElement({ element, namePrefix: LAYER_VIEW_TRANSITION_NAME_PREFIX })
       })
     );
+    const exitPlaybacks = namedExits.map((namedItems: NamedItems): ItemPlayback => ({
+      preparation: namedItems.preparation,
+      itemGroups: PageSlideService.getItemGroups({ namedItems, layers: leavingLayers })
+    }));
     const leavingElements = namedExits
-      .flatMap((namedExit: NamedExit) => namedExit.preparation.elements)
-      .concat(leavingGlassSurfaces.map((glassSurface: NamedGlassSurface) => glassSurface.element));
-    this.enteringGlassSurfaces.set([]);
+      .flatMap((namedExit: NamedItems) => namedExit.preparation.elements)
+      .concat(leavingLayers.map((layer: NamedLayer) => layer.element));
+    this.enteringLayers.set([]);
+    this.entrances.set([]);
     transition.updateCallbackDone.then(
       () => {
         this.unnameElements(leavingElements);
@@ -478,6 +519,10 @@ export class PageSlideService {
         }
 
         const documentElement = this.document.documentElement;
+        const entrances = this.entrances();
+        const enteringLayers = this.enteringLayers().map((namedElement: NamedElement) =>
+          PageSlideService.getNamedLayer(namedElement)
+        );
         const scrollShiftSinceCapture = defaultView.scrollY - capturedScrollPosition;
         const drivenAnimationOptions: KeyframeAnimationOptions = {
           duration: DRIVEN_TIMELINE_DURATION_MILLISECONDS,
@@ -539,9 +584,9 @@ export class PageSlideService {
           )
         ]
           .concat(
-            leavingGlassSurfaces.flatMap((glassSurface: NamedGlassSurface) =>
-              PageSlideService.getGlassSurfaceAnimations({
-                glassSurface,
+            leavingLayers.flatMap((layer: NamedLayer) =>
+              PageSlideService.getLayerAnimations({
+                layer,
                 imagePseudoElement: ViewTransitionPseudoElement.Old,
                 fromShift: NO_SLIDE_SHIFT,
                 toShift: -slideDistance,
@@ -550,17 +595,15 @@ export class PageSlideService {
             )
           )
           .concat(
-            this.enteringGlassSurfaces()
-              .map((namedElement: NamedElement) => PageSlideService.getNamedGlassSurface(namedElement))
-              .flatMap((glassSurface: NamedGlassSurface) =>
-                PageSlideService.getGlassSurfaceAnimations({
-                  glassSurface,
-                  imagePseudoElement: ViewTransitionPseudoElement.New,
-                  fromShift: slideDistance,
-                  toShift: NO_SLIDE_SHIFT,
-                  options: drivenAnimationOptions
-                })
-              )
+            enteringLayers.flatMap((layer: NamedLayer) =>
+              PageSlideService.getLayerAnimations({
+                layer,
+                imagePseudoElement: ViewTransitionPseudoElement.New,
+                fromShift: slideDistance,
+                toShift: NO_SLIDE_SHIFT,
+                options: drivenAnimationOptions
+              })
+            )
           )
           .concat(
             Array.from(
@@ -575,39 +618,38 @@ export class PageSlideService {
             )
           )
           .concat(
-            namedExits
-              .flatMap((namedExit: NamedExit) => namedExit.names)
-              .map((name: string) =>
-                documentElement.animate(
-                  {
-                    translate: [
-                      [ZERO_LENGTH, ZERO_LENGTH].join(CSS_VALUE_SEPARATOR),
-                      [ZERO_LENGTH, getPixelLength(-slideDistance)].join(CSS_VALUE_SEPARATOR)
-                    ]
-                  },
-                  {
-                    ...drivenAnimationOptions,
-                    pseudoElement: PageSlideService.getViewTransitionPseudoElement({
-                      pseudoElement: ViewTransitionPseudoElement.Group,
-                      name
-                    })
-                  }
-                )
-              )
+            this.getItemAnimations({
+              names: namedExits.flatMap((namedExit: NamedItems) => namedExit.names),
+              imagePseudoElement: ViewTransitionPseudoElement.Old,
+              fromShift: NO_SLIDE_SHIFT,
+              toShift: -slideDistance,
+              options: drivenAnimationOptions
+            })
+          )
+          .concat(
+            this.getItemAnimations({
+              names: entrances.flatMap((entrance: NamedItems) => entrance.names),
+              imagePseudoElement: ViewTransitionPseudoElement.New,
+              fromShift: slideDistance,
+              toShift: NO_SLIDE_SHIFT,
+              options: drivenAnimationOptions
+            })
           );
         drivenAnimations.forEach((drivenAnimation: Animation) => {
           drivenAnimation.pause();
         });
-        const exitAnimations = namedExits.flatMap(({ preparation, names }: NamedExit) =>
-          preparation.play({
-            oldImages: names.map((name: string) =>
-              PageSlideService.getViewTransitionPseudoElement({ pseudoElement: ViewTransitionPseudoElement.Old, name })
-            ),
-            durationMilliseconds: DEFAULT_SLIDE_DURATION_MILLISECONDS
-          })
-        );
-        exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
-          exitAnimation.pause();
+        const itemAnimations = exitPlaybacks
+          .concat(
+            entrances.map((namedItems: NamedItems): ItemPlayback => ({
+              preparation: namedItems.preparation,
+              itemGroups: PageSlideService.getItemGroups({ namedItems, layers: enteringLayers })
+            }))
+          )
+          .flatMap(({ preparation, itemGroups }: ItemPlayback) =>
+            preparation.play({ itemGroups, durationMilliseconds: DEFAULT_SLIDE_DURATION_MILLISECONDS })
+          );
+        itemAnimations.forEach((itemAnimation: AnimationPlaybackControls) => {
+          itemAnimation.pause();
         });
         this.slideAnimations.set({
           drivenAnimations,
@@ -623,7 +665,7 @@ export class PageSlideService {
               return continuedAnimation;
             }
           ),
-          exitAnimations
+          itemAnimations
         });
         this.applyProgress(drivenSlide.progress.get());
 
@@ -644,6 +686,38 @@ export class PageSlideService {
     );
   }
 
+  private getItemAnimations({
+    names,
+    imagePseudoElement,
+    fromShift,
+    toShift,
+    options
+  }: GetItemAnimationsParameters): readonly Animation[] {
+    return names.flatMap((name: string) => [
+      this.document.documentElement.animate(
+        {
+          translate: [fromShift, toShift].map((shift: number) =>
+            [ZERO_LENGTH, getPixelLength(shift)].join(CSS_VALUE_SEPARATOR)
+          )
+        },
+        {
+          ...options,
+          pseudoElement: PageSlideService.getViewTransitionPseudoElement({
+            pseudoElement: ViewTransitionPseudoElement.Group,
+            name
+          })
+        }
+      ),
+      this.document.documentElement.animate(
+        { opacity: [Opacity.Visible, Opacity.Visible] },
+        {
+          ...options,
+          pseudoElement: PageSlideService.getViewTransitionPseudoElement({ pseudoElement: imagePseudoElement, name })
+        }
+      )
+    ]);
+  }
+
   private finishDrivenSlide(drivenSlide: DrivenSlide): void {
     drivenSlide.progress.destroy();
     const ownAnimations = this.drivenSlide() === drivenSlide ? this.slideAnimations() : null;
@@ -651,8 +725,8 @@ export class PageSlideService {
       ownAnimations.drivenAnimations.concat(ownAnimations.continuedAnimations).forEach((animation: Animation) => {
         animation.cancel();
       });
-      ownAnimations.exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
-        exitAnimation.cancel();
+      ownAnimations.itemAnimations.forEach((itemAnimation: AnimationPlaybackControls) => {
+        itemAnimation.cancel();
       });
     }
 
@@ -685,8 +759,8 @@ export class PageSlideService {
     slideAnimations.drivenAnimations.forEach((drivenAnimation: Animation) => {
       drivenAnimation.currentTime = progress * DRIVEN_TIMELINE_DURATION_MILLISECONDS;
     });
-    slideAnimations.exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
-      exitAnimation.time = progress * millisecondsToSeconds(DEFAULT_SLIDE_DURATION_MILLISECONDS);
+    slideAnimations.itemAnimations.forEach((itemAnimation: AnimationPlaybackControls) => {
+      itemAnimation.time = progress * millisecondsToSeconds(DEFAULT_SLIDE_DURATION_MILLISECONDS);
     });
   }
 
@@ -728,8 +802,8 @@ export class PageSlideService {
       return;
     }
 
-    slideAnimations.exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
-      exitAnimation.complete();
+    slideAnimations.itemAnimations.forEach((itemAnimation: AnimationPlaybackControls) => {
+      itemAnimation.complete();
     });
     this.document
       .getAnimations()
@@ -773,44 +847,46 @@ export class PageSlideService {
     this.writableRemainingSlideDistance.set(NO_REMAINING_SLIDE_DISTANCE);
     this.renderer.removeClass(this.document.documentElement, DocumentElementClass.ScrollLock);
     this.runningTransition.set(null);
-    this.unnameElements(Array.from(this.glassSurfaces));
-    this.enteringGlassSurfaces.set([]);
+    this.unnameElements(Array.from(this.layers));
+    this.unnameElements(this.entrances().flatMap((entrance: NamedItems) => entrance.preparation.elements));
+    this.enteringLayers.set([]);
+    this.entrances.set([]);
     this.unnameElements(
       [this.pageContentElement(), this.backgroundElement()].filter((element: Element | null) => element !== null)
     );
   }
 
-  private static getGlassSurfaceAnimations({
-    glassSurface,
+  private static getLayerAnimations({
+    layer,
     imagePseudoElement,
     fromShift,
     toShift,
     options
-  }: GetGlassSurfaceAnimationsParameters): readonly Animation[] {
+  }: GetLayerAnimationsParameters): readonly Animation[] {
     return [
-      glassSurface.element.ownerDocument.documentElement.animate(
+      layer.element.ownerDocument.documentElement.animate(
         {
           translate: [fromShift, toShift].map((shift: number) =>
             [ZERO_LENGTH, getPixelLength(shift)].join(CSS_VALUE_SEPARATOR)
           ),
-          backdropFilter: [glassSurface.backdropFilter, glassSurface.backdropFilter],
-          borderRadius: [glassSurface.borderRadius, glassSurface.borderRadius]
+          backdropFilter: [layer.backdropFilter, layer.backdropFilter],
+          borderRadius: [layer.borderRadius, layer.borderRadius]
         },
         {
           ...options,
           pseudoElement: PageSlideService.getViewTransitionPseudoElement({
             pseudoElement: ViewTransitionPseudoElement.Group,
-            name: glassSurface.name
+            name: layer.name
           })
         }
       ),
-      glassSurface.element.ownerDocument.documentElement.animate(
+      layer.element.ownerDocument.documentElement.animate(
         { opacity: [Opacity.Visible, Opacity.Visible] },
         {
           ...options,
           pseudoElement: PageSlideService.getViewTransitionPseudoElement({
             pseudoElement: imagePseudoElement,
-            name: glassSurface.name
+            name: layer.name
           })
         }
       )
@@ -841,9 +917,23 @@ export class PageSlideService {
     return `translateY(${getPixelLength(distance)})`;
   }
 
-  private static getNamedGlassSurface({ element, name }: NamedElement): NamedGlassSurface {
+  private static getNamedLayer({ element, name }: NamedElement): NamedLayer {
     const { backdropFilter, borderRadius } = getDefaultView(element.ownerDocument).getComputedStyle(element);
 
     return { element, name, backdropFilter, borderRadius };
+  }
+
+  private static getItemGroups({ namedItems, layers }: GetItemGroupsParameters): readonly (readonly string[])[] {
+    return namedItems.preparation.elements.map((itemElement: Element, index: number) =>
+      [namedItems.names[index]]
+        .concat(
+          layers
+            .filter((layer: NamedLayer) => itemElement.contains(layer.element))
+            .map((layer: NamedLayer) => layer.name)
+        )
+        .map((name: string) =>
+          PageSlideService.getViewTransitionPseudoElement({ pseudoElement: ViewTransitionPseudoElement.Group, name })
+        )
+    );
   }
 }

@@ -3,7 +3,7 @@ import { ROUTER_OUTLET_DATA } from '@angular/router';
 import { CONTACT_BUTTON_BY_CONTACT } from '../../../declarations/constants/contact-button-by-contact';
 import { Contact } from '../../../declarations/enums/contact.enum';
 import { type ContactButton } from '../../../declarations/interfaces/contact-button.interface';
-import { GlassSurfaceDirective } from '../../directives/glass-surface/glass-surface.directive';
+import { PageSlideLayerDirective } from '../../directives/page-slide-layer/page-slide-layer.directive';
 import { AvatarComponent } from './components/avatar/avatar.component';
 import { ContactsComponent } from './components/contacts/contacts.component';
 import { CurrentJobButtonComponent } from './components/current-job-button/current-job-button.component';
@@ -16,7 +16,7 @@ import { TextRouletteComponent } from './components/text-roulette/text-roulette.
     TextRouletteComponent,
     CurrentJobButtonComponent,
     ContactsComponent,
-    GlassSurfaceDirective
+    PageSlideLayerDirective
   ],
   templateUrl: './first-screen-page.component.html',
   encapsulation: ViewEncapsulation.None,

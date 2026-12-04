@@ -2,19 +2,16 @@ import { DestroyRef, Directive, ElementRef, inject } from '@angular/core';
 import { PageSlideService } from '../../services/page-slide.service';
 
 @Directive({
-  selector: '[appGlassSurface]',
-  host: {
-    class: 'rounded-sm border border-gray-300/10 bg-gray-300/10 backdrop-blur-sm'
-  }
+  selector: '[appPageSlideLayer]'
 })
-export class GlassSurfaceDirective {
+export class PageSlideLayerDirective {
   constructor() {
     const pageSlideService = inject(PageSlideService);
     const element = inject<ElementRef<Element>>(ElementRef).nativeElement;
 
-    pageSlideService.addGlassSurface(element);
+    pageSlideService.addLayer(element);
     inject(DestroyRef).onDestroy(() => {
-      pageSlideService.removeGlassSurface(element);
+      pageSlideService.removeLayer(element);
     });
   }
 }

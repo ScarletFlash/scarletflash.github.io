@@ -12,12 +12,13 @@ import {
 import { type ContactButton } from '../../../declarations/interfaces/contact-button.interface';
 import { type DataComponent } from '../../../declarations/types/data-component.type';
 import { getDefaultView } from '../../../utilities/get-default-view.utility';
+import { PageSlideLayerDirective } from '../../directives/page-slide-layer/page-slide-layer.directive';
 
 const EMAIL_PROTOCOL = 'mailto:';
 
 @Component({
   selector: 'app-contact-button',
-  imports: [NgOptimizedImage],
+  imports: [NgOptimizedImage, PageSlideLayerDirective],
   templateUrl: './contact-button.component.html',
   encapsulation: ViewEncapsulation.None,
   host: {
@@ -31,7 +32,7 @@ export class ContactButtonComponent implements DataComponent<ContactButton> {
 
   protected readonly isEmailLink = computed(() => this.href().startsWith(EMAIL_PROTOCOL));
 
-  private readonly anchor = viewChild.required<ElementRef<HTMLAnchorElement>>('anchor');
+  private readonly face = viewChild.required<ElementRef<HTMLElement>>('face');
 
   private readonly content = viewChild.required<ElementRef<HTMLElement>>('content');
 
@@ -42,12 +43,12 @@ export class ContactButtonComponent implements DataComponent<ContactButton> {
   }
 
   public getNaturalWidth(): number {
-    const anchorElement = this.anchor().nativeElement;
+    const faceElement = this.face().nativeElement;
 
     return (
       Number.parseFloat(getDefaultView(this.document).getComputedStyle(this.content().nativeElement).width) +
-      anchorElement.offsetWidth -
-      anchorElement.clientWidth
+      faceElement.offsetWidth -
+      faceElement.clientWidth
     );
   }
 }

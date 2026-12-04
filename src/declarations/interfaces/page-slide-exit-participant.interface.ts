@@ -1,5 +1,5 @@
-import { type PageSlideExitPreparation } from './page-slide-exit-preparation.interface';
+import { type PageSlideItemPreparation } from './page-slide-item-preparation.interface';
 
 export interface PageSlideExitParticipant {
-  readonly prepareExit: () => PageSlideExitPreparation;
+  readonly prepareExit: () => PageSlideItemPreparation;
 }

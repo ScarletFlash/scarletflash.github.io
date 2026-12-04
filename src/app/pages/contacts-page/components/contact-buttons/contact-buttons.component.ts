@@ -30,15 +30,14 @@ import {
   type BezierDefinition,
   type DynamicOption
 } from 'motion';
-import { CENTRE_RATIO } from '../../../../../declarations/constants/centre-ratio';
 import { CSS_VALUE_SEPARATOR } from '../../../../../declarations/constants/css-value-separator';
 import { EASE_OUT_CUBIC } from '../../../../../declarations/constants/ease-out-cubic';
 import { ZERO_LENGTH } from '../../../../../declarations/constants/zero-length';
 import { Opacity } from '../../../../../declarations/enums/opacity.enum';
 import { type ContactButton } from '../../../../../declarations/interfaces/contact-button.interface';
 import { type PageSlideExitParticipant } from '../../../../../declarations/interfaces/page-slide-exit-participant.interface';
-import { type PageSlideExitPreparation } from '../../../../../declarations/interfaces/page-slide-exit-preparation.interface';
-import { type PageSlideExit } from '../../../../../declarations/interfaces/page-slide-exit.interface';
+import { type PageSlideItemPreparation } from '../../../../../declarations/interfaces/page-slide-item-preparation.interface';
+import { type PageSlidePlayback } from '../../../../../declarations/interfaces/page-slide-playback.interface';
 import { getDefaultView } from '../../../../../utilities/get-default-view.utility';
 import { getPixelLength } from '../../../../../utilities/get-pixel-length.utility';
 import { getReducedMotionMediaQueryList } from '../../../../../utilities/get-reduced-motion-media-query-list.utility';
@@ -57,10 +56,13 @@ const ENTRANCE_DEPTH_PIXELS = -240;
 const SCREEN_PLANE_DEPTH_PIXELS = 0;
 const LAYOUT_DURATION_SECONDS = 0.3;
 const NO_OFFSET = 0;
+const DEPTH_KEYFRAME_INTERVAL_COUNT = 16;
 
 const enum StyleProperty {
   ElementOpacity = 'opacity',
   Transform = 'transform',
+  Scale = 'scale',
+  TransformOrigin = 'transformOrigin',
   Width = 'width',
   Height = 'height',
   WidthOffset = '--layout-width-offset',
@@ -87,17 +89,26 @@ interface LayoutBoxParameters {
   readonly listBox: DOMRect;
 }
 
-interface ExitItem {
-  readonly perspectiveOffsetX: number;
-  readonly perspectiveOffsetY: number;
-  readonly perspective: string;
-  readonly delaySeconds: number;
+interface ItemMotion {
+  readonly opacities: readonly [Opacity, Opacity];
+  readonly depthsPixels: readonly [number, number];
+  readonly ease: BezierDefinition;
+  readonly isStaggerReversed: boolean;
 }
 
-interface DepthTransformParameters {
-  readonly exitItem: ExitItem;
-  readonly depthPixels: number;
-}
+const EXIT_ITEM_MOTION: ItemMotion = {
+  opacities: [Opacity.Visible, Opacity.Hidden],
+  depthsPixels: [SCREEN_PLANE_DEPTH_PIXELS, ENTRANCE_DEPTH_PIXELS],
+  ease: EXIT_EASING,
+  isStaggerReversed: true
+};
+
+const ENTRANCE_ITEM_MOTION: ItemMotion = {
+  opacities: [Opacity.Hidden, Opacity.Visible],
+  depthsPixels: [ENTRANCE_DEPTH_PIXELS, SCREEN_PLANE_DEPTH_PIXELS],
+  ease: EASE_OUT_CUBIC,
+  isStaggerReversed: false
+};
 
 @Component({
   selector: 'app-contact-buttons',
@@ -146,8 +157,6 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
 
   private layoutAnimations: readonly AnimationPlaybackControlsWithThen[] = [];
 
-  private entranceAnimations: readonly AnimationPlaybackControlsWithThen[] = [];
-
   constructor() {
     const destroyRef = inject(DestroyRef);
 
@@ -173,94 +182,19 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
         cancelFrame(layoutUpdate);
       });
 
-      if (!this.pageSlideService.isSliding() || getReducedMotionMediaQueryList(this.document).matches) {
-        return;
-      }
-
-      const entranceAnimation = animate(
-        this.getListItemElements(),
-        { opacity: [Opacity.Hidden, Opacity.Visible], z: [ENTRANCE_DEPTH_PIXELS, SCREEN_PLANE_DEPTH_PIXELS] },
-        { duration: ENTRANCE_DURATION_SECONDS, ease: EASE_OUT_CUBIC, delay: this.getEntranceStagger() }
-      );
-      this.entranceAnimations = [entranceAnimation];
-      entranceAnimation.finished.catch((error: unknown) => {
-        this.errorHandler.handleError(error);
-      });
+      this.pageSlideService.addEntrance(this.getItemPreparation(ENTRANCE_ITEM_MOTION));
     });
   }
 
-  public prepareExit(): PageSlideExitPreparation {
-    this.entranceAnimations.concat(this.layoutAnimations).forEach((animation: AnimationPlaybackControlsWithThen) => {
+  public prepareExit(): PageSlideItemPreparation {
+    this.layoutAnimations.forEach((animation: AnimationPlaybackControlsWithThen) => {
       animation.complete();
     });
-    const listItemElements = this.getListItemElements();
-    listItemElements.forEach((element: HTMLLIElement) => {
+    this.getListItemElements().forEach((element: HTMLLIElement) => {
       this.clearLayoutStyle(element);
     });
-    const entranceStagger = this.getEntranceStagger();
-    const entranceDelays = listItemElements.map((_: HTMLLIElement, index: number) =>
-      entranceStagger(index, listItemElements.length)
-    );
-    const lastEntranceDelaySeconds = ContactButtonsComponent.getLargestValue(entranceDelays);
-    const listElement = this.list().nativeElement;
-    const listBox = listElement.getBoundingClientRect();
-    const listStyle = getDefaultView(this.document).getComputedStyle(listElement);
-    const [perspectiveOriginX, perspectiveOriginY] = listStyle.perspectiveOrigin
-      .split(CSS_VALUE_SEPARATOR)
-      .map(Number.parseFloat);
-    const exitItems = listItemElements.map((element: HTMLLIElement, index: number): ExitItem => {
-      const box = element.getBoundingClientRect();
 
-      return {
-        perspectiveOffsetX: listBox.left + perspectiveOriginX - (box.left + box.width * CENTRE_RATIO),
-        perspectiveOffsetY: listBox.top + perspectiveOriginY - (box.top + box.height * CENTRE_RATIO),
-        perspective: listStyle.perspective,
-        delaySeconds: lastEntranceDelaySeconds - entranceDelays[index]
-      };
-    });
-
-    return {
-      elements: listItemElements,
-      play: (exit: PageSlideExit): readonly AnimationPlaybackControls[] => {
-        const timeScale = Math.min(
-          FULL_TIME_SCALE,
-          millisecondsToSeconds(exit.durationMilliseconds) / (ENTRANCE_DURATION_SECONDS + lastEntranceDelaySeconds)
-        );
-
-        return exit.oldImages.flatMap((oldImage: string, index: number) => {
-          const exitItem = exitItems[index];
-          const exitTiming = {
-            element: this.document.documentElement,
-            pseudoElement: oldImage,
-            duration: secondsToMilliseconds(ENTRANCE_DURATION_SECONDS * timeScale),
-            delay: secondsToMilliseconds(exitItem.delaySeconds * timeScale),
-            ease: EXIT_EASING
-          };
-          const exitAnimations = [
-            new NativeAnimation({
-              ...exitTiming,
-              name: StyleProperty.ElementOpacity,
-              keyframes: [Opacity.Visible, Opacity.Hidden]
-            }),
-            new NativeAnimation({
-              ...exitTiming,
-              name: StyleProperty.Transform,
-              keyframes: [
-                ContactButtonsComponent.getDepthTransform({ exitItem, depthPixels: SCREEN_PLANE_DEPTH_PIXELS }),
-                ContactButtonsComponent.getDepthTransform({ exitItem, depthPixels: ENTRANCE_DEPTH_PIXELS })
-              ]
-            })
-          ];
-          exitAnimations.forEach((exitAnimation: NativeAnimation<number | string>) => {
-            exitAnimation.finished.catch((error: unknown) => {
-              this.errorHandler.handleError(error);
-            });
-          });
-
-          return exitAnimations;
-        });
-      }
-    };
+    return this.getItemPreparation(EXIT_ITEM_MOTION);
   }
 
   private updateLayout(): void {
@@ -318,6 +252,79 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
 
       return layoutAnimation;
     });
+  }
+
+  private getItemPreparation(itemMotion: ItemMotion): PageSlideItemPreparation {
+    const [startDepthPixels, endDepthPixels] = itemMotion.depthsPixels;
+    const listItemElements = this.getListItemElements();
+    const entranceStagger = this.getEntranceStagger();
+    const entranceDelays = listItemElements.map((_: HTMLLIElement, index: number) =>
+      entranceStagger(index, listItemElements.length)
+    );
+    const lastEntranceDelaySeconds = ContactButtonsComponent.getLargestValue(entranceDelays);
+    const itemDelaysSeconds = entranceDelays.map((entranceDelay: number) =>
+      itemMotion.isStaggerReversed ? lastEntranceDelaySeconds - entranceDelay : entranceDelay
+    );
+    const listElement = this.list().nativeElement;
+    const listBox = listElement.getBoundingClientRect();
+    const listStyle = getDefaultView(this.document).getComputedStyle(listElement);
+    const [perspectiveOriginX, perspectiveOriginY] = listStyle.perspectiveOrigin
+      .split(CSS_VALUE_SEPARATOR)
+      .map(Number.parseFloat);
+    const vanishingPoint = [
+      getPixelLength(listBox.left + perspectiveOriginX),
+      getPixelLength(listBox.top + perspectiveOriginY)
+    ].join(CSS_VALUE_SEPARATOR);
+    const perspectivePixels = Number.parseFloat(listStyle.perspective);
+    const depthScales = Array.from(
+      { length: DEPTH_KEYFRAME_INTERVAL_COUNT + 1 },
+      (_: unknown, keyframeIndex: number) =>
+        perspectivePixels /
+        (perspectivePixels -
+          (startDepthPixels + ((endDepthPixels - startDepthPixels) * keyframeIndex) / DEPTH_KEYFRAME_INTERVAL_COUNT))
+    );
+
+    return {
+      elements: listItemElements,
+      play: (playback: PageSlidePlayback): readonly AnimationPlaybackControls[] => {
+        const timeScale = Math.min(
+          FULL_TIME_SCALE,
+          millisecondsToSeconds(playback.durationMilliseconds) / (ENTRANCE_DURATION_SECONDS + lastEntranceDelaySeconds)
+        );
+
+        return playback.itemGroups.flatMap((groups: readonly string[], index: number) =>
+          groups.flatMap((group: string) => {
+            const itemTiming = {
+              element: this.document.documentElement,
+              pseudoElement: group,
+              duration: secondsToMilliseconds(ENTRANCE_DURATION_SECONDS * timeScale),
+              delay: secondsToMilliseconds(itemDelaysSeconds[index] * timeScale),
+              ease: itemMotion.ease
+            };
+            const itemAnimations = [
+              new NativeAnimation({
+                ...itemTiming,
+                name: StyleProperty.ElementOpacity,
+                keyframes: [...itemMotion.opacities]
+              }),
+              new NativeAnimation({ ...itemTiming, name: StyleProperty.Scale, keyframes: depthScales }),
+              new NativeAnimation<string>({
+                ...itemTiming,
+                name: StyleProperty.TransformOrigin,
+                keyframes: [vanishingPoint, vanishingPoint]
+              })
+            ];
+            itemAnimations.forEach((itemAnimation: NativeAnimation<number> | NativeAnimation<string>) => {
+              itemAnimation.finished.catch((error: unknown) => {
+                this.errorHandler.handleError(error);
+              });
+            });
+
+            return itemAnimations;
+          })
+        );
+      }
+    };
   }
 
   private getEntranceStagger(): DynamicOption<number> {
@@ -392,9 +399,5 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
       width: element.offsetWidth,
       height: element.offsetHeight
     };
-  }
-
-  private static getDepthTransform({ exitItem, depthPixels }: DepthTransformParameters): string {
-    return `translate(${getPixelLength(exitItem.perspectiveOffsetX)}, ${getPixelLength(exitItem.perspectiveOffsetY)}) perspective(${exitItem.perspective}) translateZ(${getPixelLength(depthPixels)}) translate(${getPixelLength(-exitItem.perspectiveOffsetX)}, ${getPixelLength(-exitItem.perspectiveOffsetY)})`;
   }
 }
