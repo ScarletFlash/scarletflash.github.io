@@ -57,6 +57,7 @@ const PAGE_CONTENT_VIEW_TRANSITION_NAME = 'home-page';
 const BACKGROUND_VIEW_TRANSITION_NAME = 'page-slide-background';
 const ROOT_VIEW_TRANSITION_NAME = 'root';
 const BACKGROUND_LAYER_ORDER = -1;
+const LEAVING_LAYER_ORDER = 1;
 const HOLDING_FILL_MODE: FillMode = 'both';
 const NO_TRANSLATE_AXES: readonly string[] = [ZERO_LENGTH, ZERO_LENGTH, ZERO_LENGTH];
 const TRANSLATE_AXIS_PATTERN = /(?:[^\s()]+|\((?:[^()]|\([^()]*\))*\))+/g;
@@ -120,6 +121,7 @@ interface ItemPlayback {
 }
 
 interface ContinuedAnimation {
+  readonly group: string;
   readonly oldImage: string;
   readonly keyframes: Keyframe[];
   readonly timing: EffectTiming;
@@ -415,6 +417,10 @@ export class PageSlideService {
         const capturedTranslateAxes = PageSlideService.getTranslateAxes(targetStyle.translate);
 
         return {
+          group: PageSlideService.getViewTransitionPseudoElement({
+            pseudoElement: ViewTransitionPseudoElement.Group,
+            name: targetStyle.viewTransitionName
+          }),
           oldImage: PageSlideService.getViewTransitionPseudoElement({
             pseudoElement: ViewTransitionPseudoElement.Old,
             name: targetStyle.viewTransitionName
@@ -614,6 +620,20 @@ export class PageSlideService {
                 documentElement.animate(
                   { opacity: [Opacity.Visible, Opacity.Visible] },
                   { ...drivenAnimationOptions, pseudoElement: oldImage }
+                )
+            )
+          )
+          .concat(
+            Array.from(
+              new Set<string>(
+                continuedAnimations
+                  .map((continuedAnimation: ContinuedAnimation) => continuedAnimation.group)
+                  .concat(exitPlaybacks.flatMap((exitPlayback: ItemPlayback) => exitPlayback.itemGroups.flat()))
+              ),
+              (leavingGroup: string) =>
+                documentElement.animate(
+                  { zIndex: [LEAVING_LAYER_ORDER, LEAVING_LAYER_ORDER] },
+                  { ...drivenAnimationOptions, pseudoElement: leavingGroup }
                 )
             )
           )
