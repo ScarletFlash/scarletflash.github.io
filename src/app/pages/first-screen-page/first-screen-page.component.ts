@@ -4,6 +4,7 @@ import { CONTACT_BUTTON_BY_CONTACT } from '../../../declarations/constants/conta
 import { Contact } from '../../../declarations/enums/contact.enum';
 import { type ContactButton } from '../../../declarations/interfaces/contact-button.interface';
 import { PageSlideLayerDirective } from '../../directives/page-slide-layer/page-slide-layer.directive';
+import { PageSlideService } from '../../services/page-slide.service';
 import { AvatarComponent } from './components/avatar/avatar.component';
 import { ContactsComponent } from './components/contacts/contacts.component';
 import { CurrentJobButtonComponent } from './components/current-job-button/current-job-button.component';
@@ -26,6 +27,8 @@ import { TextRouletteComponent } from './components/text-roulette/text-roulette.
 })
 export class FirstScreenPageComponent {
   private readonly routerOutletData = inject(ROUTER_OUTLET_DATA);
+
+  protected readonly isEntering = inject(PageSlideService).isSliding();
 
   protected readonly contactButtons = FirstScreenPageComponent.getFirstScreenContactButtons(CONTACT_BUTTON_BY_CONTACT);
 
