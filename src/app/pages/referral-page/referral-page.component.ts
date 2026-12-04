@@ -384,6 +384,7 @@ export class ReferralPageComponent {
 
   private spinRing(scrollVelocityPixelsPerMillisecond: number): void {
     if (
+      this.layout() !== ReferralLayout.Side ||
       Math.abs(scrollVelocityPixelsPerMillisecond) < DECELERATION_MINIMUM_SPEED_PIXELS_PER_MILLISECOND ||
       getReducedMotionMediaQueryList(this.document).matches
     ) {

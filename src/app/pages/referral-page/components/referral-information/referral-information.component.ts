@@ -1,5 +1,17 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, ViewEncapsulation, computed, input } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ViewEncapsulation,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  viewChildren,
+  type ElementRef
+} from '@angular/core';
 import { REFERRAL_CARD_BY_REFERRAL } from '../../../../../declarations/constants/referral-card-by-referral';
 import { type ReferralCard } from '../../../../../declarations/interfaces/referral-card.interface';
 import { ContactButtonComponent } from '../../../../components/contact-button/contact-button.component';
@@ -12,7 +24,7 @@ import { GlassSurfaceDirective } from '../../../../directives/glass-surface/glas
   encapsulation: ViewEncapsulation.None,
   hostDirectives: [GlassSurfaceDirective],
   host: {
-    class: 'flex w-fit flex-col items-start gap-6 px-6 py-5'
+    class: 'flex w-fit flex-col items-start gap-6 px-6 py-5 select-text max-md:items-stretch'
   }
 })
 export class ReferralInformationComponent {
@@ -21,4 +33,44 @@ export class ReferralInformationComponent {
   protected readonly referralCards = Array.from(REFERRAL_CARD_BY_REFERRAL.values());
 
   protected readonly shownReferralCards = computed(() => [this.referralCard()]);
+
+  protected readonly textHeight = signal<number | null>(null);
+
+  private readonly shownTextSections = viewChildren<ElementRef<HTMLElement>>('shownText');
+
+  private readonly resizeObserver = signal<ResizeObserver | null>(null);
+
+  constructor() {
+    const destroyRef = inject(DestroyRef);
+
+    afterNextRender(() => {
+      const resizeObserver = new ResizeObserver(() => {
+        this.measureTextHeight();
+      });
+      this.resizeObserver.set(resizeObserver);
+      destroyRef.onDestroy(() => {
+        resizeObserver.disconnect();
+      });
+    });
+
+    effect(() => {
+      const resizeObserver = this.resizeObserver();
+      if (resizeObserver === null) {
+        return;
+      }
+
+      this.shownTextSections().forEach((shownTextSection: ElementRef<HTMLElement>) => {
+        resizeObserver.observe(shownTextSection.nativeElement);
+      });
+    });
+  }
+
+  private measureTextHeight(): void {
+    const currentTextSection = this.shownTextSections().at(-1);
+    if (currentTextSection === undefined) {
+      return;
+    }
+
+    this.textHeight.set(currentTextSection.nativeElement.getBoundingClientRect().height);
+  }
 }

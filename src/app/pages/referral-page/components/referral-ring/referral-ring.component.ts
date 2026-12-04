@@ -38,6 +38,10 @@ const NO_ROTATION_RADIANS = 0;
 const EXIT_SEARCH_ITERATION_COUNT = 32;
 const REFERRAL_ENTRIES: readonly (readonly [Referral, ReferralCard])[] = Array.from(REFERRAL_CARD_BY_REFERRAL);
 const LAST_STEP_INDEX = REFERRAL_ENTRIES.length - 1;
+const VERTICAL_TURN_SUPPORT_BY_LAYOUT: Readonly<Record<ReferralLayout, boolean>> = {
+  [ReferralLayout.Side]: true,
+  [ReferralLayout.Bottom]: false
+};
 const SELECTION_ANGLE_RADIANS_BY_LAYOUT: Readonly<Record<ReferralLayout, number>> = {
   [ReferralLayout.Side]: 0,
   [ReferralLayout.Bottom]: -QUARTER_TURN_RADIANS
@@ -216,6 +220,7 @@ export class ReferralRingComponent {
       resizeObserver.observe(this.hostElement);
       resizeObserver.observe(this.arcLengthGauge().nativeElement);
       resizeObserver.observe(this.itemSizeGauge().nativeElement);
+      resizeObserver.observe(this.hostElement.parentElement ?? this.hostElement);
       defaultView.addEventListener(
         EventName.Resize,
         () => {
@@ -228,23 +233,45 @@ export class ReferralRingComponent {
         EventName.PointerMove,
         (event: PointerEvent) => {
           const activeDrag = this.activeDrag();
-          const geometry = this.placedGeometry();
-          if (activeDrag?.pointerId !== event.pointerId || geometry === null) {
+          if (activeDrag?.pointerId !== event.pointerId || this.lastPointerAngleRadians() !== null) {
             return;
           }
 
-          const lastPointerAngleRadians = this.lastPointerAngleRadians();
+          const horizontalDistance = event.clientX - activeDrag.startClientX;
+          const verticalDistance = event.clientY - activeDrag.startClientY;
+          if (Math.hypot(horizontalDistance, verticalDistance) < TURN_THRESHOLD_PIXELS) {
+            return;
+          }
+
           if (
-            lastPointerAngleRadians === null &&
-            Math.hypot(event.clientX - activeDrag.startClientX, event.clientY - activeDrag.startClientY) <
-              TURN_THRESHOLD_PIXELS
+            !VERTICAL_TURN_SUPPORT_BY_LAYOUT[this.layout()] &&
+            Math.abs(verticalDistance) >= Math.abs(horizontalDistance)
           ) {
+            this.activeDrag.set(null);
             return;
           }
 
-          if (lastPointerAngleRadians === null) {
-            this.hostElement.setPointerCapture(event.pointerId);
-            this.isClickSuppressed.set(true);
+          this.hostElement.setPointerCapture(event.pointerId);
+          this.isClickSuppressed.set(true);
+          this.lastPointerAngleRadians.set(
+            ReferralRingComponent.getPointerAngleRadians({
+              ringDrag: activeDrag,
+              clientX: activeDrag.startClientX,
+              clientY: activeDrag.startClientY
+            })
+          );
+          this.turnStart.emit();
+        },
+        listenerOptions
+      );
+      defaultView.addEventListener(
+        EventName.PointerMove,
+        (event: PointerEvent) => {
+          const activeDrag = this.activeDrag();
+          const geometry = this.placedGeometry();
+          const lastPointerAngleRadians = this.lastPointerAngleRadians();
+          if (activeDrag?.pointerId !== event.pointerId || geometry === null || lastPointerAngleRadians === null) {
+            return;
           }
 
           const pointerAngleRadians = ReferralRingComponent.getPointerAngleRadians({
@@ -252,15 +279,8 @@ export class ReferralRingComponent {
             clientX: event.clientX,
             clientY: event.clientY
           });
-          const previousPointerAngleRadians =
-            lastPointerAngleRadians ??
-            ReferralRingComponent.getPointerAngleRadians({
-              ringDrag: activeDrag,
-              clientX: activeDrag.startClientX,
-              clientY: activeDrag.startClientY
-            });
           const pointerTurnRadians =
-            ((pointerAngleRadians - previousPointerAngleRadians + FULL_TURN_RADIANS + HALF_TURN_RADIANS) %
+            ((pointerAngleRadians - lastPointerAngleRadians + FULL_TURN_RADIANS + HALF_TURN_RADIANS) %
               FULL_TURN_RADIANS) -
             HALF_TURN_RADIANS;
           this.lastPointerAngleRadians.set(pointerAngleRadians);
@@ -319,7 +339,6 @@ export class ReferralRingComponent {
     });
     this.lastPointerAngleRadians.set(null);
     this.isClickSuppressed.set(false);
-    this.turnStart.emit();
   }
 
   protected focusProduct(referral: Referral): void {
@@ -349,8 +368,13 @@ export class ReferralRingComponent {
       return;
     }
 
+    const lastPointerAngleRadians = this.lastPointerAngleRadians();
     this.activeDrag.set(null);
     this.lastPointerAngleRadians.set(null);
+    if (lastPointerAngleRadians === null) {
+      return;
+    }
+
     this.turnEnd.emit();
   }
 
