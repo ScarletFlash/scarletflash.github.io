@@ -1,6 +1,6 @@
 <section
   #root
-  class="select-none"
+  class="overflow-x-clip select-none"
   [class]="{
     'opacity-100': !isContentHidden(),
     visible: !isContentHidden(),
@@ -36,7 +36,7 @@
     />
   }
 
-  <section>
+  <section class="@container mx-auto max-w-(--breakpoint-2xl)">
     <router-outlet [routerOutletData]="isPageLeaving()" />
   </section>
 </section>

@@ -7,6 +7,7 @@ import {
   ViewEncapsulation,
   afterNextRender,
   computed,
+  effect,
   inject,
   input,
   output,
@@ -124,7 +125,7 @@ interface CollectRingItemsParameters extends RingPlacement {
   templateUrl: './referral-ring.component.html',
   encapsulation: ViewEncapsulation.None,
   host: {
-    class: 'block size-[140svw] touch-none rounded-full md:size-[140svh]',
+    class: 'block size-(--referral-ring-size) touch-none rounded-full',
     '(pointerdown)': 'grabRing($event)'
   }
 })
@@ -204,8 +205,21 @@ export class ReferralRingComponent {
 
   private readonly isClickSuppressed = signal(false);
 
+  private readonly resizeObserver = signal<ResizeObserver | null>(null);
+
   constructor() {
     const destroyRef = inject(DestroyRef);
+
+    effect(() => {
+      this.layout();
+      const resizeObserver = this.resizeObserver();
+      const containingBlock = this.hostElement.offsetParent;
+      if (resizeObserver === null || containingBlock === null) {
+        return;
+      }
+
+      resizeObserver.observe(containingBlock);
+    });
 
     afterNextRender(() => {
       const defaultView = getDefaultView(this.document);
@@ -220,7 +234,7 @@ export class ReferralRingComponent {
       resizeObserver.observe(this.hostElement);
       resizeObserver.observe(this.arcLengthGauge().nativeElement);
       resizeObserver.observe(this.itemSizeGauge().nativeElement);
-      resizeObserver.observe(this.hostElement.parentElement ?? this.hostElement);
+      this.resizeObserver.set(resizeObserver);
       defaultView.addEventListener(
         EventName.Resize,
         () => {
