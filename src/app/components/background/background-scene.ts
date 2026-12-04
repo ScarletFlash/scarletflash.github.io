@@ -47,6 +47,7 @@ const ACCENT_COLOR_PROPERTY_NAME = '--accent-color';
 const FLOAT_COLOR_BUFFER_EXTENSION_NAME = 'EXT_color_buffer_float';
 const STROKE_WIDTH = 10;
 const CELL_SIZE = 100;
+const DEFAULT_MAXIMUM_TEXTURE_DIMENSION = 8192;
 const FILL_STATE_REPEAT_DISTANCE = CELL_SIZE * FILL_STATE_CELL_ROW_COUNT;
 const FILL_STATE_TEXEL_ROW_COUNT = FILL_STATE_CELL_ROW_COUNT / FILL_STATE_CELLS_PER_TEXEL;
 const FILL_STATE_TARGET_OPTIONS: RenderTargetOptions = {
@@ -590,13 +591,18 @@ export class BackgroundScene {
   }
 
   private resize(size: RectSize): void {
-    this.applyPixelRatio();
+    this.applyPixelRatio(size);
     this.renderer.setSize(size.width, size.height);
     this.planeNodes.setSize(size);
   }
 
-  private applyPixelRatio(): void {
-    this.renderer.setPixelRatio(getDefaultView(this.ownerDocument).devicePixelRatio);
+  private applyPixelRatio({ width, height }: RectSize): void {
+    this.renderer.setPixelRatio(
+      Math.min(
+        getDefaultView(this.ownerDocument).devicePixelRatio,
+        DEFAULT_MAXIMUM_TEXTURE_DIMENSION / Math.max(width, height)
+      )
+    );
   }
 
   private observePixelRatioChange(): void {
@@ -604,7 +610,7 @@ export class BackgroundScene {
     defaultView.matchMedia(`(resolution: ${defaultView.devicePixelRatio}dppx)`).addEventListener(
       EventName.Change,
       () => {
-        this.applyPixelRatio();
+        this.applyPixelRatio(this.getCanvasBounds());
         this.observePixelRatioChange();
       },
       { once: true, signal: this.disposalController.signal }
