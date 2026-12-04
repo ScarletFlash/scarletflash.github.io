@@ -60,6 +60,11 @@ interface ScrollSample {
   readonly timeStamp: DOMHighResTimeStamp;
 }
 
+interface GetRequestedDirectionParameters {
+  readonly pushDistance: number;
+  readonly sidewaysDistance: number;
+}
+
 interface GetPushedDirectionParameters {
   readonly requestedDirection: PageDirection | null;
   readonly measurement: ScrollMeasurement;
@@ -155,7 +160,7 @@ export class PageEdgeGestureService {
     );
     const removeWheelGestureListener = this.wheelGestures.on(
       EventName.Wheel,
-      ({ isStart, isEnding, axisDelta, axisVelocity, event }: WheelEventState) => {
+      ({ isStart, isEnding, axisDelta, axisVelocity, axisMovement, event }: WheelEventState) => {
         if (event.ctrlKey === true) {
           return;
         }
@@ -175,6 +180,7 @@ export class PageEdgeGestureService {
           return;
         }
 
+        const [horizontalMovement, verticalMovement]: VectorXYZ = axisMovement;
         const [, verticalVelocity]: VectorXYZ = axisVelocity;
         const velocityPixelsPerMillisecond = Math.abs(verticalVelocity);
         if (
@@ -186,7 +192,10 @@ export class PageEdgeGestureService {
         }
 
         const pushedDirection = PageEdgeGestureService.getPushedDirection({
-          requestedDirection: PageEdgeGestureService.getRequestedDirection(verticalDelta),
+          requestedDirection: PageEdgeGestureService.getRequestedDirection({
+            pushDistance: verticalMovement,
+            sidewaysDistance: horizontalMovement
+          }),
           measurement: getScrollMeasurement(this.document)
         });
         if (pushedDirection === null) {
@@ -223,7 +232,10 @@ export class PageEdgeGestureService {
         const velocityPixelsPerMillisecond =
           Math.abs(scrollDistance) / (event.timeStamp - oldestScrollSample.timeStamp);
         const pushedDirection = PageEdgeGestureService.getPushedDirection({
-          requestedDirection: PageEdgeGestureService.getRequestedDirection(scrollDistance),
+          requestedDirection: PageEdgeGestureService.getRequestedDirection({
+            pushDistance: scrollDistance,
+            sidewaysDistance: NO_DISTANCE
+          }),
           measurement
         });
         if (!this.isMomentumScrollInput() || pushedDirection === null) {
@@ -345,7 +357,7 @@ export class PageEdgeGestureService {
         }
 
         const pushedDirection = PageEdgeGestureService.getPushedDirection({
-          requestedDirection: PageEdgeGestureService.getRequestedDirection(pushDistance),
+          requestedDirection: PageEdgeGestureService.getRequestedDirection({ pushDistance, sidewaysDistance }),
           measurement: getScrollMeasurement(this.document)
         });
         if (pushedDirection === null) {
@@ -524,15 +536,18 @@ export class PageEdgeGestureService {
     return null;
   }
 
-  private static getRequestedDirection(distance: number): PageDirection | null {
-    if (distance > NO_DISTANCE) {
+  private static getRequestedDirection({
+    pushDistance,
+    sidewaysDistance
+  }: GetRequestedDirectionParameters): PageDirection | null {
+    if (Math.abs(sidewaysDistance) >= Math.abs(pushDistance)) {
+      return null;
+    }
+
+    if (pushDistance > NO_DISTANCE) {
       return PageDirection.Next;
     }
 
-    if (distance < NO_DISTANCE) {
-      return PageDirection.Previous;
-    }
-
-    return null;
+    return PageDirection.Previous;
   }
 }
