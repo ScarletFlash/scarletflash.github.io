@@ -1,0 +1,23 @@
+<section class="grid transform-3d md:-rotate-y-24">
+  @for (stackPhoto of stackPhotos(); track stackPhoto.photo.description) {
+    <figure
+      #photoFrame
+      class="relative col-start-1 row-start-1 aspect-8/5 translate-y-[calc(var(--stack-position)*-4%)] translate-z-[calc(var(--stack-position)*--spacing(-10))] overflow-hidden rounded-lg shadow-[0_--spacing(-3)_--spacing(8)_--alpha(var(--color-black)/80%)] transition-[translate] duration-500 ease-out data-entering:transition-none motion-reduce:transition-none"
+      [style.--stack-position]="stackPhoto.position"
+      [attr.data-entering]="stackPhoto.isEntering ? '' : null"
+    >
+      @for (source of stackPhoto.sources; track source.colorScheme) {
+        <img
+          class="object-cover data-[color-scheme=light]:hidden light:data-[color-scheme=dark]:hidden light:data-[color-scheme=light]:block"
+          sizes="(width >= 48rem) 60vw, 90vw"
+          fill
+          [priority]="source.isDefault"
+          [ngSrc]="source.src"
+          [ngSrcset]="photoWidths"
+          [alt]="stackPhoto.photo.description"
+          [attr.data-color-scheme]="source.colorScheme"
+        />
+      }
+    </figure>
+  }
+</section>
