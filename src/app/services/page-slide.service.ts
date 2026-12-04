@@ -37,14 +37,6 @@ interface GetViewTransitionPseudoElementParameters {
   readonly name: string;
 }
 
-function getViewTransitionPseudoElement({ pseudoElement, name }: GetViewTransitionPseudoElementParameters): string {
-  return `::${pseudoElement}(${name})`;
-}
-
-function getTranslateYTransform(distance: number): string {
-  return `translateY(${getPixelLength(distance)})`;
-}
-
 const DEFAULT_SLIDE_DURATION_MILLISECONDS = 450;
 const MINIMUM_SLIDE_DURATION_MILLISECONDS = 250;
 const MAXIMUM_SLIDE_DURATION_MILLISECONDS = 600;
@@ -65,38 +57,6 @@ const PAGE_CONTENT_VIEW_TRANSITION_NAME = 'home-page';
 const BACKGROUND_VIEW_TRANSITION_NAME = 'page-slide-background';
 const ROOT_VIEW_TRANSITION_NAME = 'root';
 const BACKGROUND_LAYER_ORDER = -1;
-const PAGE_CONTENT_GROUP = getViewTransitionPseudoElement({
-  pseudoElement: ViewTransitionPseudoElement.Group,
-  name: PAGE_CONTENT_VIEW_TRANSITION_NAME
-});
-const OLD_PAGE_CONTENT_IMAGE = getViewTransitionPseudoElement({
-  pseudoElement: ViewTransitionPseudoElement.Old,
-  name: PAGE_CONTENT_VIEW_TRANSITION_NAME
-});
-const NEW_PAGE_CONTENT_IMAGE = getViewTransitionPseudoElement({
-  pseudoElement: ViewTransitionPseudoElement.New,
-  name: PAGE_CONTENT_VIEW_TRANSITION_NAME
-});
-const OLD_ROOT_IMAGE = getViewTransitionPseudoElement({
-  pseudoElement: ViewTransitionPseudoElement.Old,
-  name: ROOT_VIEW_TRANSITION_NAME
-});
-const NEW_ROOT_IMAGE = getViewTransitionPseudoElement({
-  pseudoElement: ViewTransitionPseudoElement.New,
-  name: ROOT_VIEW_TRANSITION_NAME
-});
-const BACKGROUND_GROUP = getViewTransitionPseudoElement({
-  pseudoElement: ViewTransitionPseudoElement.Group,
-  name: BACKGROUND_VIEW_TRANSITION_NAME
-});
-const OLD_BACKGROUND_IMAGE = getViewTransitionPseudoElement({
-  pseudoElement: ViewTransitionPseudoElement.Old,
-  name: BACKGROUND_VIEW_TRANSITION_NAME
-});
-const NEW_BACKGROUND_IMAGE = getViewTransitionPseudoElement({
-  pseudoElement: ViewTransitionPseudoElement.New,
-  name: BACKGROUND_VIEW_TRANSITION_NAME
-});
 const HOLDING_FILL_MODE: FillMode = 'both';
 const NO_TRANSLATE_AXES: readonly string[] = [ZERO_LENGTH, ZERO_LENGTH, ZERO_LENGTH];
 const TRANSLATE_AXIS_PATTERN = /(?:[^\s()]+|\((?:[^()]|\([^()]*\))*\))+/g;
@@ -113,12 +73,6 @@ interface NamedElement {
 interface NamedGlassSurface extends NamedElement {
   readonly backdropFilter: string;
   readonly borderRadius: string;
-}
-
-function getNamedGlassSurface({ element, name }: NamedElement): NamedGlassSurface {
-  const { backdropFilter, borderRadius } = getDefaultView(element.ownerDocument).getComputedStyle(element);
-
-  return { element, name, backdropFilter, borderRadius };
 }
 
 interface NameElementParameters {
@@ -218,6 +172,46 @@ export class PageSlideService {
   private readonly enteringGlassSurfaces = signal<readonly NamedElement[]>([]);
 
   private viewTransitionNameCount = 0;
+
+  private static readonly PAGE_CONTENT_GROUP = PageSlideService.getViewTransitionPseudoElement({
+    pseudoElement: ViewTransitionPseudoElement.Group,
+    name: PAGE_CONTENT_VIEW_TRANSITION_NAME
+  });
+
+  private static readonly OLD_PAGE_CONTENT_IMAGE = PageSlideService.getViewTransitionPseudoElement({
+    pseudoElement: ViewTransitionPseudoElement.Old,
+    name: PAGE_CONTENT_VIEW_TRANSITION_NAME
+  });
+
+  private static readonly NEW_PAGE_CONTENT_IMAGE = PageSlideService.getViewTransitionPseudoElement({
+    pseudoElement: ViewTransitionPseudoElement.New,
+    name: PAGE_CONTENT_VIEW_TRANSITION_NAME
+  });
+
+  private static readonly OLD_ROOT_IMAGE = PageSlideService.getViewTransitionPseudoElement({
+    pseudoElement: ViewTransitionPseudoElement.Old,
+    name: ROOT_VIEW_TRANSITION_NAME
+  });
+
+  private static readonly NEW_ROOT_IMAGE = PageSlideService.getViewTransitionPseudoElement({
+    pseudoElement: ViewTransitionPseudoElement.New,
+    name: ROOT_VIEW_TRANSITION_NAME
+  });
+
+  private static readonly BACKGROUND_GROUP = PageSlideService.getViewTransitionPseudoElement({
+    pseudoElement: ViewTransitionPseudoElement.Group,
+    name: BACKGROUND_VIEW_TRANSITION_NAME
+  });
+
+  private static readonly OLD_BACKGROUND_IMAGE = PageSlideService.getViewTransitionPseudoElement({
+    pseudoElement: ViewTransitionPseudoElement.Old,
+    name: BACKGROUND_VIEW_TRANSITION_NAME
+  });
+
+  private static readonly NEW_BACKGROUND_IMAGE = PageSlideService.getViewTransitionPseudoElement({
+    pseudoElement: ViewTransitionPseudoElement.New,
+    name: BACKGROUND_VIEW_TRANSITION_NAME
+  });
 
   public addExitParticipant(participant: PageSlideExitParticipant): void {
     this.exitParticipants.add(participant);
@@ -385,7 +379,7 @@ export class PageSlideService {
         const capturedTranslateAxes = PageSlideService.getTranslateAxes(targetStyle.translate);
 
         return {
-          oldImage: getViewTransitionPseudoElement({
+          oldImage: PageSlideService.getViewTransitionPseudoElement({
             pseudoElement: ViewTransitionPseudoElement.Old,
             name: targetStyle.viewTransitionName
           }),
@@ -420,7 +414,7 @@ export class PageSlideService {
       }
     );
     const leavingGlassSurfaces = Array.from(this.glassSurfaces, (element: Element): NamedGlassSurface =>
-      getNamedGlassSurface({
+      PageSlideService.getNamedGlassSurface({
         element,
         name: this.nameElement({ element, namePrefix: GLASS_SURFACE_VIEW_TRANSITION_NAME_PREFIX })
       })
@@ -469,21 +463,14 @@ export class PageSlideService {
       this.releaseIdleDebouncer.maybeExecute();
     }
 
-    const finish = (): void => {
-      drivenSlide.progress.destroy();
-      const ownAnimations = this.drivenSlide() === drivenSlide ? this.slideAnimations() : null;
-      if (ownAnimations !== null) {
-        ownAnimations.drivenAnimations.concat(ownAnimations.continuedAnimations).forEach((animation: Animation) => {
-          animation.cancel();
-        });
-        ownAnimations.exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
-          exitAnimation.cancel();
-        });
+    transition.finished.then(
+      () => {
+        this.finishDrivenSlide(drivenSlide);
+      },
+      () => {
+        this.finishDrivenSlide(drivenSlide);
       }
-
-      this.finishSliding(transition);
-    };
-    transition.finished.then(finish, finish);
+    );
     transition.ready.then(
       () => {
         if (this.drivenSlide() !== drivenSlide) {
@@ -502,7 +489,8 @@ export class PageSlideService {
           .getAnimations()
           .filter(
             (animation: Animation) =>
-              animation.effect instanceof KeyframeEffect && animation.effect.pseudoElement === PAGE_CONTENT_GROUP
+              animation.effect instanceof KeyframeEffect &&
+              animation.effect.pseudoElement === PageSlideService.PAGE_CONTENT_GROUP
           )
           .forEach((animation: Animation) => {
             animation.cancel();
@@ -512,39 +500,42 @@ export class PageSlideService {
           documentElement.animate(
             {
               transform: [
-                getTranslateYTransform(scrollShiftSinceCapture),
-                getTranslateYTransform(scrollShiftSinceCapture - slideDistance)
+                PageSlideService.getTranslateYTransform(scrollShiftSinceCapture),
+                PageSlideService.getTranslateYTransform(scrollShiftSinceCapture - slideDistance)
               ],
               opacity: [Opacity.Visible, Opacity.Visible]
             },
-            { ...drivenAnimationOptions, pseudoElement: OLD_PAGE_CONTENT_IMAGE }
+            { ...drivenAnimationOptions, pseudoElement: PageSlideService.OLD_PAGE_CONTENT_IMAGE }
           ),
           documentElement.animate(
             {
-              transform: [getTranslateYTransform(slideDistance), getTranslateYTransform(NO_SLIDE_SHIFT)],
+              transform: [
+                PageSlideService.getTranslateYTransform(slideDistance),
+                PageSlideService.getTranslateYTransform(NO_SLIDE_SHIFT)
+              ],
               opacity: [Opacity.Visible, Opacity.Visible]
             },
-            { ...drivenAnimationOptions, pseudoElement: NEW_PAGE_CONTENT_IMAGE }
+            { ...drivenAnimationOptions, pseudoElement: PageSlideService.NEW_PAGE_CONTENT_IMAGE }
           ),
           documentElement.animate(
             { opacity: [Opacity.Hidden, Opacity.Hidden] },
-            { ...drivenAnimationOptions, pseudoElement: OLD_ROOT_IMAGE }
+            { ...drivenAnimationOptions, pseudoElement: PageSlideService.OLD_ROOT_IMAGE }
           ),
           documentElement.animate(
             { opacity: [rootImageOpacity, rootImageOpacity] },
-            { ...drivenAnimationOptions, pseudoElement: NEW_ROOT_IMAGE }
+            { ...drivenAnimationOptions, pseudoElement: PageSlideService.NEW_ROOT_IMAGE }
           ),
           documentElement.animate(
             { zIndex: [BACKGROUND_LAYER_ORDER, BACKGROUND_LAYER_ORDER] },
-            { ...drivenAnimationOptions, pseudoElement: BACKGROUND_GROUP }
+            { ...drivenAnimationOptions, pseudoElement: PageSlideService.BACKGROUND_GROUP }
           ),
           documentElement.animate(
             { opacity: [Opacity.Hidden, Opacity.Hidden] },
-            { ...drivenAnimationOptions, pseudoElement: OLD_BACKGROUND_IMAGE }
+            { ...drivenAnimationOptions, pseudoElement: PageSlideService.OLD_BACKGROUND_IMAGE }
           ),
           documentElement.animate(
             { opacity: [Opacity.Visible, Opacity.Visible] },
-            { ...drivenAnimationOptions, pseudoElement: NEW_BACKGROUND_IMAGE }
+            { ...drivenAnimationOptions, pseudoElement: PageSlideService.NEW_BACKGROUND_IMAGE }
           )
         ]
           .concat(
@@ -560,7 +551,7 @@ export class PageSlideService {
           )
           .concat(
             this.enteringGlassSurfaces()
-              .map(getNamedGlassSurface)
+              .map((namedElement: NamedElement) => PageSlideService.getNamedGlassSurface(namedElement))
               .flatMap((glassSurface: NamedGlassSurface) =>
                 PageSlideService.getGlassSurfaceAnimations({
                   glassSurface,
@@ -596,7 +587,7 @@ export class PageSlideService {
                   },
                   {
                     ...drivenAnimationOptions,
-                    pseudoElement: getViewTransitionPseudoElement({
+                    pseudoElement: PageSlideService.getViewTransitionPseudoElement({
                       pseudoElement: ViewTransitionPseudoElement.Group,
                       name
                     })
@@ -610,7 +601,7 @@ export class PageSlideService {
         const exitAnimations = namedExits.flatMap(({ preparation, names }: NamedExit) =>
           preparation.play({
             oldImages: names.map((name: string) =>
-              getViewTransitionPseudoElement({ pseudoElement: ViewTransitionPseudoElement.Old, name })
+              PageSlideService.getViewTransitionPseudoElement({ pseudoElement: ViewTransitionPseudoElement.Old, name })
             ),
             durationMilliseconds: DEFAULT_SLIDE_DURATION_MILLISECONDS
           })
@@ -651,6 +642,21 @@ export class PageSlideService {
         this.finishSliding(transition);
       }
     );
+  }
+
+  private finishDrivenSlide(drivenSlide: DrivenSlide): void {
+    drivenSlide.progress.destroy();
+    const ownAnimations = this.drivenSlide() === drivenSlide ? this.slideAnimations() : null;
+    if (ownAnimations !== null) {
+      ownAnimations.drivenAnimations.concat(ownAnimations.continuedAnimations).forEach((animation: Animation) => {
+        animation.cancel();
+      });
+      ownAnimations.exitAnimations.forEach((exitAnimation: AnimationPlaybackControls) => {
+        exitAnimation.cancel();
+      });
+    }
+
+    this.finishSliding(drivenSlide.transition);
   }
 
   private getProgressVelocityPixelsPerMillisecond(drivenSlide: DrivenSlide): number {
@@ -792,7 +798,7 @@ export class PageSlideService {
         },
         {
           ...options,
-          pseudoElement: getViewTransitionPseudoElement({
+          pseudoElement: PageSlideService.getViewTransitionPseudoElement({
             pseudoElement: ViewTransitionPseudoElement.Group,
             name: glassSurface.name
           })
@@ -802,7 +808,10 @@ export class PageSlideService {
         { opacity: [Opacity.Visible, Opacity.Visible] },
         {
           ...options,
-          pseudoElement: getViewTransitionPseudoElement({ pseudoElement: imagePseudoElement, name: glassSurface.name })
+          pseudoElement: PageSlideService.getViewTransitionPseudoElement({
+            pseudoElement: imagePseudoElement,
+            name: glassSurface.name
+          })
         }
       )
     ];
@@ -819,5 +828,22 @@ export class PageSlideService {
     }
 
     return translateAxes.concat(NO_TRANSLATE_AXES.slice(translateAxes.length));
+  }
+
+  private static getViewTransitionPseudoElement({
+    pseudoElement,
+    name
+  }: GetViewTransitionPseudoElementParameters): string {
+    return `::${pseudoElement}(${name})`;
+  }
+
+  private static getTranslateYTransform(distance: number): string {
+    return `translateY(${getPixelLength(distance)})`;
+  }
+
+  private static getNamedGlassSurface({ element, name }: NamedElement): NamedGlassSurface {
+    const { backdropFilter, borderRadius } = getDefaultView(element.ownerDocument).getComputedStyle(element);
+
+    return { element, name, backdropFilter, borderRadius };
   }
 }

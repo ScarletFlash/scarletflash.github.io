@@ -5,10 +5,6 @@ import { PageDirection } from '../../declarations/enums/page-direction.enum';
 import { RouteDataKey } from '../../declarations/enums/route-data-key.enum';
 import { getNeighbourPageRoute } from '../../utilities/get-neighbour-page-route.utility';
 
-function isPageSequenceSnapshot(snapshot: ActivatedRouteSnapshot): boolean {
-  return snapshot.routeConfig?.data?.[RouteDataKey.IsPageSequence] === true;
-}
-
 @Service()
 export class NeighbourPagePreloadingStrategy implements PreloadingStrategy {
   private readonly router = inject(Router);
@@ -16,7 +12,9 @@ export class NeighbourPagePreloadingStrategy implements PreloadingStrategy {
   public preload(route: Route, load: () => Observable<unknown>): Observable<unknown> {
     const sequenceSnapshot = NeighbourPagePreloadingStrategy.getDeepestSnapshot(
       this.router.routerState.snapshot.root
-    ).pathFromRoot.find(isPageSequenceSnapshot);
+    ).pathFromRoot.find((snapshot: ActivatedRouteSnapshot) =>
+      NeighbourPagePreloadingStrategy.isPageSequenceSnapshot(snapshot)
+    );
     if (sequenceSnapshot === undefined) {
       return of(null);
     }
@@ -47,5 +45,9 @@ export class NeighbourPagePreloadingStrategy implements PreloadingStrategy {
     return snapshot.firstChild === null
       ? snapshot
       : NeighbourPagePreloadingStrategy.getDeepestSnapshot(snapshot.firstChild);
+  }
+
+  private static isPageSequenceSnapshot(snapshot: ActivatedRouteSnapshot): boolean {
+    return snapshot.routeConfig?.data?.[RouteDataKey.IsPageSequence] === true;
   }
 }

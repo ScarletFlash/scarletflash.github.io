@@ -9,11 +9,6 @@ import { ContactsComponent } from './components/contacts/contacts.component';
 import { CurrentJobButtonComponent } from './components/current-job-button/current-job-button.component';
 import { TextRouletteComponent } from './components/text-roulette/text-roulette.component';
 
-const getFirstScreenContactButtons = ([contact, contactButton]: readonly [
-  Contact,
-  ContactButton
-]): readonly ContactButton[] => (contact === Contact.GitHub ? [] : [contactButton]);
-
 @Component({
   selector: 'app-first-screen-page',
   imports: [
@@ -32,7 +27,7 @@ const getFirstScreenContactButtons = ([contact, contactButton]: readonly [
 export class FirstScreenPageComponent {
   private readonly routerOutletData = inject(ROUTER_OUTLET_DATA);
 
-  protected readonly contactButtons = Array.from(CONTACT_BUTTON_BY_CONTACT).flatMap(getFirstScreenContactButtons);
+  protected readonly contactButtons = FirstScreenPageComponent.getFirstScreenContactButtons(CONTACT_BUTTON_BY_CONTACT);
 
   protected readonly isLeaving = computed(() => {
     const outletData = this.routerOutletData();
@@ -42,4 +37,13 @@ export class FirstScreenPageComponent {
 
     return outletData;
   });
+
+  private static getFirstScreenContactButtons(
+    contactButtonByContact: ReadonlyMap<Contact, ContactButton>
+  ): ContactButton[] {
+    return Array.from(contactButtonByContact).flatMap(
+      ([contact, contactButton]: readonly [Contact, ContactButton]): readonly ContactButton[] =>
+        contact === Contact.GitHub ? [] : [contactButton]
+    );
+  }
 }

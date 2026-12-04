@@ -99,23 +99,6 @@ interface DepthTransformParameters {
   readonly depthPixels: number;
 }
 
-const getLargestValue = (values: readonly number[]): number =>
-  values.reduce((largestValue: number, value: number) => Math.max(largestValue, value), Number.NEGATIVE_INFINITY);
-
-const getLayoutBox = ({ element, listBox }: LayoutBoxParameters): LayoutBox => {
-  const translation = new DOMMatrixReadOnly(getDefaultView(element.ownerDocument).getComputedStyle(element).transform);
-
-  return {
-    left: listBox.left + element.offsetLeft + translation.m41,
-    top: listBox.top + element.offsetTop + translation.m42,
-    width: element.offsetWidth,
-    height: element.offsetHeight
-  };
-};
-
-const getDepthTransform = ({ exitItem, depthPixels }: DepthTransformParameters): string =>
-  `translate(${getPixelLength(exitItem.perspectiveOffsetX)}, ${getPixelLength(exitItem.perspectiveOffsetY)}) perspective(${exitItem.perspective}) translateZ(${getPixelLength(depthPixels)}) translate(${getPixelLength(-exitItem.perspectiveOffsetX)}, ${getPixelLength(-exitItem.perspectiveOffsetY)})`;
-
 @Component({
   selector: 'app-contact-buttons',
   imports: [ContactButtonComponent],
@@ -176,64 +159,9 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
     afterNextRender(() => {
       this.applyLayout(this.getMeasuredLayout());
 
-      const updateLayout = (): void => {
-        const layout = this.getMeasuredLayout();
-        if (
-          layout.columnCount === this.columnCount() ||
-          this.pageSlideService.isSliding() ||
-          getReducedMotionMediaQueryList(this.document).matches
-        ) {
-          this.applyLayout(layout);
-          return;
-        }
-
-        const listItemElements = this.getListItemElements();
-        const listElement = this.list().nativeElement;
-        const previousListBox = listElement.getBoundingClientRect();
-        const previousBoxes = listItemElements.map((element: HTMLLIElement) =>
-          getLayoutBox({ element, listBox: previousListBox })
-        );
-        this.layoutAnimations.forEach((animation: AnimationPlaybackControlsWithThen) => {
-          animation.stop();
-        });
-        listItemElements.forEach((element: HTMLLIElement) => {
-          this.clearLayoutStyle(element);
-        });
-        this.applyLayout(layout);
-        this.changeDetectorRef.detectChanges();
-        const currentListBox = listElement.getBoundingClientRect();
-        this.layoutAnimations = listItemElements.map((element: HTMLLIElement, index: number) => {
-          const previousBox = previousBoxes[index];
-          const currentBox = getLayoutBox({ element, listBox: currentListBox });
-          const widthOffset = getPixelLength(previousBox.width - currentBox.width);
-          const heightOffset = getPixelLength(previousBox.height - currentBox.height);
-          this.renderer.setStyle(element, StyleProperty.WidthOffset, widthOffset, RendererStyleFlags2.DashCase);
-          this.renderer.setStyle(element, StyleProperty.HeightOffset, heightOffset, RendererStyleFlags2.DashCase);
-          this.renderer.setStyle(element, StyleProperty.Width, OFFSET_WIDTH);
-          this.renderer.setStyle(element, StyleProperty.Height, OFFSET_HEIGHT);
-          const layoutAnimation = animate(
-            element,
-            {
-              x: [previousBox.left - currentBox.left, NO_OFFSET],
-              y: [previousBox.top - currentBox.top, NO_OFFSET],
-              [StyleProperty.WidthOffset]: [widthOffset, ZERO_LENGTH],
-              [StyleProperty.HeightOffset]: [heightOffset, ZERO_LENGTH]
-            },
-            { duration: LAYOUT_DURATION_SECONDS, ease: EASE_OUT_CUBIC }
-          );
-          layoutAnimation.finished
-            .then(() => {
-              this.clearLayoutStyle(element);
-            })
-            .catch((error: unknown) => {
-              this.errorHandler.handleError(error);
-            });
-
-          return layoutAnimation;
-        });
-      };
+      const layoutUpdate = this.updateLayout.bind(this);
       const resizeObserver = new ResizeObserver(() => {
-        frame.setup(updateLayout);
+        frame.setup(layoutUpdate);
       });
       resizeObserver.observe(this.componentElementRef.nativeElement);
       this.buttons().forEach((button: ContactButtonComponent) => {
@@ -242,7 +170,7 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
 
       destroyRef.onDestroy(() => {
         resizeObserver.disconnect();
-        cancelFrame(updateLayout);
+        cancelFrame(layoutUpdate);
       });
 
       if (!this.pageSlideService.isSliding() || getReducedMotionMediaQueryList(this.document).matches) {
@@ -273,7 +201,7 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
     const entranceDelays = listItemElements.map((_: HTMLLIElement, index: number) =>
       entranceStagger(index, listItemElements.length)
     );
-    const lastEntranceDelaySeconds = getLargestValue(entranceDelays);
+    const lastEntranceDelaySeconds = ContactButtonsComponent.getLargestValue(entranceDelays);
     const listElement = this.list().nativeElement;
     const listBox = listElement.getBoundingClientRect();
     const listStyle = getDefaultView(this.document).getComputedStyle(listElement);
@@ -318,8 +246,8 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
               ...exitTiming,
               name: StyleProperty.Transform,
               keyframes: [
-                getDepthTransform({ exitItem, depthPixels: SCREEN_PLANE_DEPTH_PIXELS }),
-                getDepthTransform({ exitItem, depthPixels: ENTRANCE_DEPTH_PIXELS })
+                ContactButtonsComponent.getDepthTransform({ exitItem, depthPixels: SCREEN_PLANE_DEPTH_PIXELS }),
+                ContactButtonsComponent.getDepthTransform({ exitItem, depthPixels: ENTRANCE_DEPTH_PIXELS })
               ]
             })
           ];
@@ -333,6 +261,63 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
         });
       }
     };
+  }
+
+  private updateLayout(): void {
+    const layout = this.getMeasuredLayout();
+    if (
+      layout.columnCount === this.columnCount() ||
+      this.pageSlideService.isSliding() ||
+      getReducedMotionMediaQueryList(this.document).matches
+    ) {
+      this.applyLayout(layout);
+      return;
+    }
+
+    const listItemElements = this.getListItemElements();
+    const listElement = this.list().nativeElement;
+    const previousListBox = listElement.getBoundingClientRect();
+    const previousBoxes = listItemElements.map((element: HTMLLIElement) =>
+      ContactButtonsComponent.getLayoutBox({ element, listBox: previousListBox })
+    );
+    this.layoutAnimations.forEach((animation: AnimationPlaybackControlsWithThen) => {
+      animation.stop();
+    });
+    listItemElements.forEach((element: HTMLLIElement) => {
+      this.clearLayoutStyle(element);
+    });
+    this.applyLayout(layout);
+    this.changeDetectorRef.detectChanges();
+    const currentListBox = listElement.getBoundingClientRect();
+    this.layoutAnimations = listItemElements.map((element: HTMLLIElement, index: number) => {
+      const previousBox = previousBoxes[index];
+      const currentBox = ContactButtonsComponent.getLayoutBox({ element, listBox: currentListBox });
+      const widthOffset = getPixelLength(previousBox.width - currentBox.width);
+      const heightOffset = getPixelLength(previousBox.height - currentBox.height);
+      this.renderer.setStyle(element, StyleProperty.WidthOffset, widthOffset, RendererStyleFlags2.DashCase);
+      this.renderer.setStyle(element, StyleProperty.HeightOffset, heightOffset, RendererStyleFlags2.DashCase);
+      this.renderer.setStyle(element, StyleProperty.Width, OFFSET_WIDTH);
+      this.renderer.setStyle(element, StyleProperty.Height, OFFSET_HEIGHT);
+      const layoutAnimation = animate(
+        element,
+        {
+          x: [previousBox.left - currentBox.left, NO_OFFSET],
+          y: [previousBox.top - currentBox.top, NO_OFFSET],
+          [StyleProperty.WidthOffset]: [widthOffset, ZERO_LENGTH],
+          [StyleProperty.HeightOffset]: [heightOffset, ZERO_LENGTH]
+        },
+        { duration: LAYOUT_DURATION_SECONDS, ease: EASE_OUT_CUBIC }
+      );
+      layoutAnimation.finished
+        .then(() => {
+          this.clearLayoutStyle(element);
+        })
+        .catch((error: unknown) => {
+          this.errorHandler.handleError(error);
+        });
+
+      return layoutAnimation;
+    });
   }
 
   private getEntranceStagger(): DynamicOption<number> {
@@ -361,7 +346,7 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
   }
 
   private getMeasuredLayout(): Layout {
-    const naturalWidth = getLargestValue(
+    const naturalWidth = ContactButtonsComponent.getLargestValue(
       this.buttons().map((button: ContactButtonComponent) => button.getNaturalWidth())
     );
     const defaultView = getDefaultView(this.document);
@@ -387,5 +372,29 @@ export class ContactButtonsComponent implements PageSlideExitParticipant {
       ) ?? SINGLE_COLUMN_COUNT;
 
     return { columnCount, naturalWidth };
+  }
+
+  private static getLargestValue(values: readonly number[]): number {
+    return values.reduce(
+      (largestValue: number, value: number) => Math.max(largestValue, value),
+      Number.NEGATIVE_INFINITY
+    );
+  }
+
+  private static getLayoutBox({ element, listBox }: LayoutBoxParameters): LayoutBox {
+    const translation = new DOMMatrixReadOnly(
+      getDefaultView(element.ownerDocument).getComputedStyle(element).transform
+    );
+
+    return {
+      left: listBox.left + element.offsetLeft + translation.m41,
+      top: listBox.top + element.offsetTop + translation.m42,
+      width: element.offsetWidth,
+      height: element.offsetHeight
+    };
+  }
+
+  private static getDepthTransform({ exitItem, depthPixels }: DepthTransformParameters): string {
+    return `translate(${getPixelLength(exitItem.perspectiveOffsetX)}, ${getPixelLength(exitItem.perspectiveOffsetY)}) perspective(${exitItem.perspective}) translateZ(${getPixelLength(depthPixels)}) translate(${getPixelLength(-exitItem.perspectiveOffsetX)}, ${getPixelLength(-exitItem.perspectiveOffsetY)})`;
   }
 }

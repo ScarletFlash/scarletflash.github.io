@@ -119,6 +119,17 @@ interface GridGlow {
   readonly waveFill: Node<'float'>;
 }
 
+interface GridSurface {
+  readonly fill: Node<'float'>;
+  readonly grid: Node<'float'>;
+  readonly dentShading: Node<'float'>;
+  readonly visibility: Node<'float'>;
+}
+
+interface GetFragmentColorParameters extends GridGlow {
+  readonly gridSurface: GridSurface;
+}
+
 interface GetDentedPointParameters {
   readonly gridPosition: Node<'vec2'>;
   readonly dentCenterGridPosition: Node<'vec2'>;
@@ -361,18 +372,15 @@ export class BackgroundGridPass {
             })
           });
           const easedFill = smoothstep(EMPTY_FILL, FULL_FILL, storedFill);
-          const getFragmentColor = ({ glow, waveFill }: GridGlow): Node<'vec4'> => {
-            const fillAlpha = min(max(easedFill, waveFill).mul(dentShadingFactor), 1);
-            const lineAlpha = min(gridFactor.mul(dentShadingFactor), 1);
-            const lineCoverage = lineAlpha.mul(planePoint.visibility);
-            const fillCoverage = fillAlpha.mul(float(1).sub(lineAlpha)).mul(planePoint.visibility);
-            const lightCoverage = min(fillCoverage.add(glow), 1).mul(this.fillBrightness);
-
-            return vec4(this.strokeColor, min(lineCoverage.add(lightCoverage), 1));
+          const gridSurface: GridSurface = {
+            fill: easedFill,
+            grid: gridFactor,
+            dentShading: dentShadingFactor,
+            visibility: planePoint.visibility
           };
 
           if (glowScope === GlowScope.None) {
-            return getFragmentColor({ glow: NO_GLOW_NODE, waveFill: EMPTY_FILL_NODE });
+            return this.getFragmentColor({ glow: NO_GLOW_NODE, waveFill: EMPTY_FILL_NODE, gridSurface });
           }
 
           const cameraHeight = planePoint.cameraPosition.z;
@@ -414,7 +422,11 @@ export class BackgroundGridPass {
           };
 
           if (glowScope === GlowScope.Charge) {
-            return getFragmentColor({ glow: this.getChargeGlow({ ray, planePoint }), waveFill: EMPTY_FILL_NODE });
+            return this.getFragmentColor({
+              glow: this.getChargeGlow({ ray, planePoint }),
+              waveFill: EMPTY_FILL_NODE,
+              gridSurface
+            });
           }
 
           const glow = this.getChargeGlow({ ray, planePoint }).toVar();
@@ -511,7 +523,7 @@ export class BackgroundGridPass {
             );
           });
 
-          return getFragmentColor({ glow, waveFill });
+          return this.getFragmentColor({ glow, waveFill, gridSurface });
         })();
 
         return [glowScope, material];
@@ -721,5 +733,15 @@ export class BackgroundGridPass {
       }),
       NO_GLOW
     );
+  }
+
+  private getFragmentColor({ glow, waveFill, gridSurface }: GetFragmentColorParameters): Node<'vec4'> {
+    const fillAlpha = min(max(gridSurface.fill, waveFill).mul(gridSurface.dentShading), 1);
+    const lineAlpha = min(gridSurface.grid.mul(gridSurface.dentShading), 1);
+    const lineCoverage = lineAlpha.mul(gridSurface.visibility);
+    const fillCoverage = fillAlpha.mul(float(1).sub(lineAlpha)).mul(gridSurface.visibility);
+    const lightCoverage = min(fillCoverage.add(glow), 1).mul(this.fillBrightness);
+
+    return vec4(this.strokeColor, min(lineCoverage.add(lightCoverage), 1));
   }
 }

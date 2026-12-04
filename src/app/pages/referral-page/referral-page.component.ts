@@ -90,50 +90,6 @@ interface Excursion {
   readonly ease: EasingFunction[];
 }
 
-function getDeceleratedProgress(progress: number): number {
-  return DECELERATION_INITIAL_SLOPE * progress - 2 * progress ** 3 + progress ** 4;
-}
-
-function getExcursion({ from, velocityPerMillisecond, maximumDepth }: GetExcursionParameters): Excursion {
-  const speed = Math.abs(velocityPerMillisecond);
-  const naturalDepth = (speed * SOFT_DECELERATION_DURATION_MILLISECONDS) / DECELERATION_INITIAL_SLOPE;
-  const depth = maximumDepth * (1 - Math.exp(-naturalDepth / maximumDepth));
-  const outDurationMilliseconds = (DECELERATION_INITIAL_SLOPE * depth) / speed;
-  const durationMilliseconds = outDurationMilliseconds + RECOVERY_DURATION_MILLISECONDS;
-  return {
-    keyframes: [from, from + Math.sign(velocityPerMillisecond) * depth, NO_EXCURSION],
-    duration: millisecondsToSeconds(durationMilliseconds),
-    times: [EXCURSION_START_TIME, outDurationMilliseconds / durationMilliseconds, EXCURSION_END_TIME],
-    ease: [getDeceleratedProgress, easeInOut]
-  };
-}
-
-function getStepIndex(referral: Referral): number {
-  const stepIndex = STEP_INDEX_BY_REFERRAL.get(referral);
-  if (stepIndex === undefined) {
-    throw new Error(`Expected the referral [${referral}] to have a scroll step`);
-  }
-
-  return stepIndex;
-}
-
-function getCyclicReferralIndex(stepIndex: number): number {
-  return ((stepIndex % REFERRALS.length) + REFERRALS.length) % REFERRALS.length;
-}
-
-function getReferralCard(referral: Referral): ReferralCard {
-  const referralCard = REFERRAL_CARD_BY_REFERRAL.get(referral);
-  if (referralCard === undefined) {
-    throw new Error(`Expected the referral [${referral}] to have a card`);
-  }
-
-  return referralCard;
-}
-
-function getProductReferral(parameterMap: ParamMap): Referral {
-  return validateReferral.assert(parameterMap.get(RouteParameter.Product));
-}
-
 @Component({
   selector: 'app-referral-page',
   imports: [ReferralRingComponent, ReferralInformationComponent],
@@ -164,7 +120,7 @@ export class ReferralPageComponent {
 
   private readonly productReferralChanges = validateActivatedRoute
     .assert(this.activatedRoute.firstChild)
-    .paramMap.pipe(map(getProductReferral));
+    .paramMap.pipe(map((parameterMap: ParamMap) => ReferralPageComponent.getProductReferral(parameterMap)));
 
   private readonly productReferral = toSignal(this.productReferralChanges, { requireSync: true });
 
@@ -174,7 +130,7 @@ export class ReferralPageComponent {
 
   protected readonly layout = signal(ReferralLayout.Side);
 
-  private readonly scrollProgress = signal(getStepIndex(this.productReferral()));
+  private readonly scrollProgress = signal(ReferralPageComponent.getStepIndex(this.productReferral()));
 
   private readonly ringExcursionProgress = signal(NO_EXCURSION);
 
@@ -186,13 +142,15 @@ export class ReferralPageComponent {
     return validateReferral.assert(
       REFERRALS.at(
         this.layout() === ReferralLayout.Bottom
-          ? getCyclicReferralIndex(stepIndex)
+          ? ReferralPageComponent.getCyclicReferralIndex(stepIndex)
           : getClampedValue({ value: stepIndex, minimum: FIRST_REFERRAL_INDEX, maximum: LAST_REFERRAL_INDEX })
       )
     );
   });
 
-  protected readonly selectedReferralCard = computed(() => getReferralCard(this.selectedReferral()));
+  protected readonly selectedReferralCard = computed(() =>
+    ReferralPageComponent.getReferralCard(this.selectedReferral())
+  );
 
   private readonly requestedReferral = signal<Referral | null>(null);
 
@@ -200,7 +158,9 @@ export class ReferralPageComponent {
 
   private readonly settledReferral = signal(this.productReferral());
 
-  protected readonly settledReferralCard = computed(() => getReferralCard(this.settledReferral()));
+  protected readonly settledReferralCard = computed(() =>
+    ReferralPageComponent.getReferralCard(this.settledReferral())
+  );
 
   private readonly isTurning = signal(false);
 
@@ -327,12 +287,20 @@ export class ReferralPageComponent {
         passive: true,
         signal: abortController.signal
       };
-      const handleScroll = (): void => {
-        this.measureScrollProgress();
-        this.scrollSettleDebouncer.maybeExecute();
-      };
-      defaultView.addEventListener(EventName.Scroll, handleScroll, listenerOptions);
-      trackElement.addEventListener(EventName.Scroll, handleScroll, listenerOptions);
+      defaultView.addEventListener(
+        EventName.Scroll,
+        () => {
+          this.followScroll();
+        },
+        listenerOptions
+      );
+      trackElement.addEventListener(
+        EventName.Scroll,
+        () => {
+          this.followScroll();
+        },
+        listenerOptions
+      );
       defaultView.addEventListener(
         EventName.Resize,
         () => {
@@ -392,7 +360,10 @@ export class ReferralPageComponent {
     const targetPosition =
       this.layout() === ReferralLayout.Bottom
         ? (stepIndex +
-            ((getStepIndex(referral) - getCyclicReferralIndex(stepIndex) + REFERRALS.length + HALF_REFERRAL_COUNT) %
+            ((ReferralPageComponent.getStepIndex(referral) -
+              ReferralPageComponent.getCyclicReferralIndex(stepIndex) +
+              REFERRALS.length +
+              HALF_REFERRAL_COUNT) %
               REFERRALS.length) -
             HALF_REFERRAL_COUNT) *
           this.getStepLength()
@@ -420,7 +391,7 @@ export class ReferralPageComponent {
     }
 
     this.ringExcursionAnimation()?.stop();
-    const { keyframes, ...transition } = getExcursion({
+    const { keyframes, ...transition } = ReferralPageComponent.getExcursion({
       from: this.ringExcursionProgress(),
       velocityPerMillisecond: scrollVelocityPixelsPerMillisecond / this.getStepLength(),
       maximumDepth: MAXIMUM_RING_EXCURSION_PROGRESS
@@ -453,7 +424,8 @@ export class ReferralPageComponent {
     }
 
     const stepIndex = Math.round(this.scrollProgress());
-    const centredStepIndex = MIDDLE_CYCLE_INDEX * REFERRALS.length + getCyclicReferralIndex(stepIndex);
+    const centredStepIndex =
+      MIDDLE_CYCLE_INDEX * REFERRALS.length + ReferralPageComponent.getCyclicReferralIndex(stepIndex);
     if (stepIndex === centredStepIndex) {
       return;
     }
@@ -463,6 +435,11 @@ export class ReferralPageComponent {
       behavior: 'instant'
     });
     this.measureScrollProgress();
+  }
+
+  private followScroll(): void {
+    this.measureScrollProgress();
+    this.scrollSettleDebouncer.maybeExecute();
   }
 
   private measureScrollProgress(): void {
@@ -492,11 +469,13 @@ export class ReferralPageComponent {
 
   private getStepPosition(referral: Referral): number {
     if (this.layout() === ReferralLayout.Bottom) {
-      return (MIDDLE_CYCLE_INDEX * REFERRALS.length + getStepIndex(referral)) * this.getStepLength();
+      return (
+        (MIDDLE_CYCLE_INDEX * REFERRALS.length + ReferralPageComponent.getStepIndex(referral)) * this.getStepLength()
+      );
     }
 
     return Math.min(
-      getStepIndex(referral) * this.getStepLength(),
+      ReferralPageComponent.getStepIndex(referral) * this.getStepLength(),
       getScrollMeasurement(this.document).maximumScrollPosition
     );
   }
@@ -517,5 +496,49 @@ export class ReferralPageComponent {
   private removeScrollSnap(): void {
     this.renderer.removeClass(this.document.documentElement, DocumentElementClass.ScrollSnapAxis);
     this.renderer.removeClass(this.document.documentElement, DocumentElementClass.ScrollSnapStrictness);
+  }
+
+  private static getDeceleratedProgress(progress: number): number {
+    return DECELERATION_INITIAL_SLOPE * progress - 2 * progress ** 3 + progress ** 4;
+  }
+
+  private static getExcursion({ from, velocityPerMillisecond, maximumDepth }: GetExcursionParameters): Excursion {
+    const speed = Math.abs(velocityPerMillisecond);
+    const naturalDepth = (speed * SOFT_DECELERATION_DURATION_MILLISECONDS) / DECELERATION_INITIAL_SLOPE;
+    const depth = maximumDepth * (1 - Math.exp(-naturalDepth / maximumDepth));
+    const outDurationMilliseconds = (DECELERATION_INITIAL_SLOPE * depth) / speed;
+    const durationMilliseconds = outDurationMilliseconds + RECOVERY_DURATION_MILLISECONDS;
+    return {
+      keyframes: [from, from + Math.sign(velocityPerMillisecond) * depth, NO_EXCURSION],
+      duration: millisecondsToSeconds(durationMilliseconds),
+      times: [EXCURSION_START_TIME, outDurationMilliseconds / durationMilliseconds, EXCURSION_END_TIME],
+      ease: [(progress: number) => ReferralPageComponent.getDeceleratedProgress(progress), easeInOut]
+    };
+  }
+
+  private static getStepIndex(referral: Referral): number {
+    const stepIndex = STEP_INDEX_BY_REFERRAL.get(referral);
+    if (stepIndex === undefined) {
+      throw new Error(`Expected the referral [${referral}] to have a scroll step`);
+    }
+
+    return stepIndex;
+  }
+
+  private static getCyclicReferralIndex(stepIndex: number): number {
+    return ((stepIndex % REFERRALS.length) + REFERRALS.length) % REFERRALS.length;
+  }
+
+  private static getReferralCard(referral: Referral): ReferralCard {
+    const referralCard = REFERRAL_CARD_BY_REFERRAL.get(referral);
+    if (referralCard === undefined) {
+      throw new Error(`Expected the referral [${referral}] to have a card`);
+    }
+
+    return referralCard;
+  }
+
+  private static getProductReferral(parameterMap: ParamMap): Referral {
+    return validateReferral.assert(parameterMap.get(RouteParameter.Product));
   }
 }

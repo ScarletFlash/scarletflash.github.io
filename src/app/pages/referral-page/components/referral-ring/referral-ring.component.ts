@@ -114,89 +114,6 @@ interface CollectRingItemsParameters extends RingPlacement {
   readonly stepOffset: number;
 }
 
-function getPointerAngleRadians({ ringDrag, clientX, clientY }: GetPointerAngleRadiansParameters): number {
-  return Math.atan2(clientY - ringDrag.centreClientY, clientX - ringDrag.centreClientX);
-}
-
-function getReferralEntry(step: number): readonly [Referral, ReferralCard] {
-  const referralEntry = REFERRAL_ENTRIES.at(
-    ((step % REFERRAL_ENTRIES.length) + REFERRAL_ENTRIES.length) % REFERRAL_ENTRIES.length
-  );
-  if (referralEntry === undefined) {
-    throw new Error(`Expected the ring step [${step}] to have a referral`);
-  }
-
-  return referralEntry;
-}
-
-function getRingOffset({ layout, geometry, rotationRadians }: GetRingOffsetParameters): RingOffset {
-  const angleRadians = SELECTION_ANGLE_RADIANS_BY_LAYOUT[layout] + rotationRadians;
-
-  return { x: geometry.radius * Math.cos(angleRadians), y: geometry.radius * Math.sin(angleRadians) };
-}
-
-function isInsideViewport(offsetParameters: GetRingOffsetParameters): boolean {
-  const { geometry } = offsetParameters;
-  const offset = getRingOffset(offsetParameters);
-  const clientX = geometry.centreClientX + offset.x;
-  const clientY = geometry.centreClientY + offset.y;
-
-  return (
-    clientX >= -geometry.itemReach &&
-    clientX <= geometry.viewportWidth + geometry.itemReach &&
-    clientY >= -geometry.itemReach &&
-    clientY <= geometry.viewportHeight + geometry.itemReach
-  );
-}
-
-function getExitRotationRadians({ layout, geometry, direction }: GetExitRotationRadiansParameters): number {
-  return Array.from({ length: EXIT_SEARCH_ITERATION_COUNT }).reduce(
-    ({ insideRotationRadians, outsideRotationRadians }: ExitSearch): ExitSearch => {
-      const middleRotationRadians = (insideRotationRadians + outsideRotationRadians) * CENTRE_RATIO;
-
-      return isInsideViewport({ layout, geometry, rotationRadians: direction * middleRotationRadians })
-        ? { insideRotationRadians: middleRotationRadians, outsideRotationRadians }
-        : { insideRotationRadians, outsideRotationRadians: middleRotationRadians };
-    },
-    { insideRotationRadians: NO_ROTATION_RADIANS, outsideRotationRadians: HALF_TURN_RADIANS }
-  ).outsideRotationRadians;
-}
-
-function getRingItem({
-  step,
-  progress,
-  layout,
-  geometry,
-  firstRenderedStep,
-  lastRenderedStep
-}: GetRingItemParameters): RingItem | null {
-  const isOutsideRenderedSteps = step < firstRenderedStep || step > lastRenderedStep;
-  const rotationRadians = ((step - progress) * geometry.arcLength) / geometry.radius;
-  if (
-    isOutsideRenderedSteps ||
-    Math.abs(rotationRadians) > HALF_TURN_RADIANS ||
-    !isInsideViewport({ layout, geometry, rotationRadians })
-  ) {
-    return null;
-  }
-
-  const [referral, card] = getReferralEntry(step);
-  const offset = getRingOffset({ layout, geometry, rotationRadians });
-
-  return { step, referral, card, translate: `${offset.x}px ${offset.y}px`, rotationRadians };
-}
-
-function collectRingItems({ firstStep, stepOffset, ...placement }: CollectRingItemsParameters): readonly RingItem[] {
-  const ringItem = getRingItem({ ...placement, step: firstStep });
-  if (ringItem === null) {
-    return [];
-  }
-
-  const remainingRingItems = collectRingItems({ ...placement, firstStep: firstStep + stepOffset, stepOffset });
-
-  return stepOffset < NO_STEP_OFFSET ? remainingRingItems.concat(ringItem) : [ringItem].concat(remainingRingItems);
-}
-
 @Component({
   selector: 'app-referral-ring',
   imports: [NgOptimizedImage, RouterLink],
@@ -237,8 +154,8 @@ export class ReferralRingComponent {
 
     const visibleArcLength =
       geometry.radius *
-      (getExitRotationRadians({ layout, geometry, direction: NEXT_STEP_OFFSET }) +
-        getExitRotationRadians({ layout, geometry, direction: PREVIOUS_STEP_OFFSET }));
+      (ReferralRingComponent.getExitRotationRadians({ layout, geometry, direction: NEXT_STEP_OFFSET }) +
+        ReferralRingComponent.getExitRotationRadians({ layout, geometry, direction: PREVIOUS_STEP_OFFSET }));
 
     return { ...geometry, arcLength: Math.max(geometry.arcLength, visibleArcLength / REFERRAL_ENTRIES.length) };
   });
@@ -260,11 +177,13 @@ export class ReferralRingComponent {
       lastRenderedStep: layout === ReferralLayout.Bottom ? Number.POSITIVE_INFINITY : LAST_STEP_INDEX
     };
 
-    return collectRingItems({
+    return ReferralRingComponent.collectRingItems({
       ...placement,
       firstStep: selectedStep - NEXT_STEP_OFFSET,
       stepOffset: PREVIOUS_STEP_OFFSET
-    }).concat(collectRingItems({ ...placement, firstStep: selectedStep, stepOffset: NEXT_STEP_OFFSET }));
+    }).concat(
+      ReferralRingComponent.collectRingItems({ ...placement, firstStep: selectedStep, stepOffset: NEXT_STEP_OFFSET })
+    );
   });
 
   private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -328,14 +247,14 @@ export class ReferralRingComponent {
             this.isClickSuppressed.set(true);
           }
 
-          const pointerAngleRadians = getPointerAngleRadians({
+          const pointerAngleRadians = ReferralRingComponent.getPointerAngleRadians({
             ringDrag: activeDrag,
             clientX: event.clientX,
             clientY: event.clientY
           });
           const previousPointerAngleRadians =
             lastPointerAngleRadians ??
-            getPointerAngleRadians({
+            ReferralRingComponent.getPointerAngleRadians({
               ringDrag: activeDrag,
               clientX: activeDrag.startClientX,
               clientY: activeDrag.startClientY
@@ -433,5 +352,100 @@ export class ReferralRingComponent {
     this.activeDrag.set(null);
     this.lastPointerAngleRadians.set(null);
     this.turnEnd.emit();
+  }
+
+  private static getPointerAngleRadians({ ringDrag, clientX, clientY }: GetPointerAngleRadiansParameters): number {
+    return Math.atan2(clientY - ringDrag.centreClientY, clientX - ringDrag.centreClientX);
+  }
+
+  private static getReferralEntry(step: number): readonly [Referral, ReferralCard] {
+    const referralEntry = REFERRAL_ENTRIES.at(
+      ((step % REFERRAL_ENTRIES.length) + REFERRAL_ENTRIES.length) % REFERRAL_ENTRIES.length
+    );
+    if (referralEntry === undefined) {
+      throw new Error(`Expected the ring step [${step}] to have a referral`);
+    }
+
+    return referralEntry;
+  }
+
+  private static getRingOffset({ layout, geometry, rotationRadians }: GetRingOffsetParameters): RingOffset {
+    const angleRadians = SELECTION_ANGLE_RADIANS_BY_LAYOUT[layout] + rotationRadians;
+
+    return { x: geometry.radius * Math.cos(angleRadians), y: geometry.radius * Math.sin(angleRadians) };
+  }
+
+  private static isInsideViewport(offsetParameters: GetRingOffsetParameters): boolean {
+    const { geometry } = offsetParameters;
+    const offset = ReferralRingComponent.getRingOffset(offsetParameters);
+    const clientX = geometry.centreClientX + offset.x;
+    const clientY = geometry.centreClientY + offset.y;
+
+    return (
+      clientX >= -geometry.itemReach &&
+      clientX <= geometry.viewportWidth + geometry.itemReach &&
+      clientY >= -geometry.itemReach &&
+      clientY <= geometry.viewportHeight + geometry.itemReach
+    );
+  }
+
+  private static getExitRotationRadians({ layout, geometry, direction }: GetExitRotationRadiansParameters): number {
+    return Array.from({ length: EXIT_SEARCH_ITERATION_COUNT }).reduce(
+      ({ insideRotationRadians, outsideRotationRadians }: ExitSearch): ExitSearch => {
+        const middleRotationRadians = (insideRotationRadians + outsideRotationRadians) * CENTRE_RATIO;
+
+        return ReferralRingComponent.isInsideViewport({
+          layout,
+          geometry,
+          rotationRadians: direction * middleRotationRadians
+        })
+          ? { insideRotationRadians: middleRotationRadians, outsideRotationRadians }
+          : { insideRotationRadians, outsideRotationRadians: middleRotationRadians };
+      },
+      { insideRotationRadians: NO_ROTATION_RADIANS, outsideRotationRadians: HALF_TURN_RADIANS }
+    ).outsideRotationRadians;
+  }
+
+  private static getRingItem({
+    step,
+    progress,
+    layout,
+    geometry,
+    firstRenderedStep,
+    lastRenderedStep
+  }: GetRingItemParameters): RingItem | null {
+    const isOutsideRenderedSteps = step < firstRenderedStep || step > lastRenderedStep;
+    const rotationRadians = ((step - progress) * geometry.arcLength) / geometry.radius;
+    if (
+      isOutsideRenderedSteps ||
+      Math.abs(rotationRadians) > HALF_TURN_RADIANS ||
+      !ReferralRingComponent.isInsideViewport({ layout, geometry, rotationRadians })
+    ) {
+      return null;
+    }
+
+    const [referral, card] = ReferralRingComponent.getReferralEntry(step);
+    const offset = ReferralRingComponent.getRingOffset({ layout, geometry, rotationRadians });
+
+    return { step, referral, card, translate: `${offset.x}px ${offset.y}px`, rotationRadians };
+  }
+
+  private static collectRingItems({
+    firstStep,
+    stepOffset,
+    ...placement
+  }: CollectRingItemsParameters): readonly RingItem[] {
+    const ringItem = ReferralRingComponent.getRingItem({ ...placement, step: firstStep });
+    if (ringItem === null) {
+      return [];
+    }
+
+    const remainingRingItems = ReferralRingComponent.collectRingItems({
+      ...placement,
+      firstStep: firstStep + stepOffset,
+      stepOffset
+    });
+
+    return stepOffset < NO_STEP_OFFSET ? remainingRingItems.concat(ringItem) : [ringItem].concat(remainingRingItems);
   }
 }

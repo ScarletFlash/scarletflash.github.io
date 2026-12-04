@@ -32,10 +32,6 @@ const FILL_BRIGHTNESS_BY_FILL: Readonly<Record<BackgroundFill, number>> = {
   [BackgroundFill.Dimmed]: DIMMED_FILL_BRIGHTNESS
 };
 
-function getPageBackground(pageRoute: Route): PageBackground {
-  return validatePageBackground.assert(pageRoute.data?.[RouteDataKey.Background]);
-}
-
 @Service({ autoProvided: false })
 export class BackgroundStateService {
   private readonly scrollStateService = inject(ScrollStateService);
@@ -44,7 +40,9 @@ export class BackgroundStateService {
 
   private readonly document = inject(DOCUMENT);
 
-  private readonly pageBackground = signal(getPageBackground(this.scrollStateService.pageRoute()));
+  private readonly pageBackground = signal(
+    BackgroundStateService.getPageBackground(this.scrollStateService.pageRoute())
+  );
 
   private readonly landingContentScrollDistance = signal(NO_CONTENT_SCROLL_DISTANCE);
 
@@ -87,7 +85,11 @@ export class BackgroundStateService {
               : NO_CONTENT_SCROLL_DISTANCE) +
             (direction === null ? NO_PAGE_SLIDE_DISTANCE : getPageSlideDistance({ direction, document: this.document }))
         );
-        this.pageBackground.set(getPageBackground(pageRoute));
+        this.pageBackground.set(BackgroundStateService.getPageBackground(pageRoute));
       });
+  }
+
+  private static getPageBackground(pageRoute: Route): PageBackground {
+    return validatePageBackground.assert(pageRoute.data?.[RouteDataKey.Background]);
   }
 }
