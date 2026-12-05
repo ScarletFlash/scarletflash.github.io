@@ -17,11 +17,13 @@ import {
 import { animate } from 'motion';
 import { COLOR_SCHEMES } from '../../../../../declarations/constants/color-schemes';
 import { DEFAULT_COLOR_SCHEME } from '../../../../../declarations/constants/default-color-scheme';
+import { REFERRAL_PHOTO_IMAGE_WIDTHS } from '../../../../../declarations/constants/referral-photo-image-widths';
 import { type ColorScheme } from '../../../../../declarations/enums/color-scheme.enum';
 import { Opacity } from '../../../../../declarations/enums/opacity.enum';
 import { type ReferralPhoto } from '../../../../../declarations/interfaces/referral-photo.interface';
 import { getDefaultView } from '../../../../../utilities/get-default-view.utility';
 import { getReducedMotionMediaQueryList } from '../../../../../utilities/get-reduced-motion-media-query-list.utility';
+import { getWidthDescriptors } from '../../../../../utilities/get-width-descriptors.utility';
 import { WidthVariantImageLoader } from '../../../../image-loaders/width-variant-image.loader';
 
 const SHUFFLE_INTERVAL_MILLISECONDS = 4000;
@@ -72,7 +74,7 @@ interface StackPhoto {
 export class ReferralPhotosComponent {
   public readonly photos = input.required<readonly ReferralPhoto[]>();
 
-  protected readonly photoWidths = '480w, 720w, 960w, 1280w, 1600w';
+  protected readonly photoWidths = getWidthDescriptors(REFERRAL_PHOTO_IMAGE_WIDTHS);
 
   protected readonly maximumWidth = computed(() =>
     Math.max(...this.photos().map((photo: ReferralPhoto) => photo.width))

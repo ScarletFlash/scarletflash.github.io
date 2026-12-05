@@ -9,3 +9,4 @@ allowBuilds:
   lmdb: true
   msgpackr-extract: true
 minimumReleaseAge: 0
+enablePrePostScripts: false

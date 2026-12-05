@@ -1,10 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["do-*.script.ts"],
   "ignore": [
     "src/app/pages/bimeister-page/bimeister-page.component.ts",
     "src/app/pages/sibe-page/sibe-page.component.ts"
   ],
-  "ignoreBinaries": ["ng"],
+  "ignoreBinaries": ["ng", "turbo"],
   "ignoreDependencies": ["@fontsource-variable/catamaran", "feather-icons", "simple-icons", "tailwindcss"],
   "treatConfigHintsAsErrors": true
 }
