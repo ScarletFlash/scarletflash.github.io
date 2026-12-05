@@ -1,5 +1,6 @@
 import { type ErrorHandler } from '@angular/core';
 import { Debouncer } from '@tanstack/pacer';
+import { type } from 'arktype';
 import {
   cubicBezier,
   easeOut,
@@ -22,13 +23,15 @@ import {
   WebGPURenderer,
   type RenderTargetOptions
 } from 'three/webgpu';
+import { PRIMARY_POINTER_BUTTON } from '../../../declarations/constants/primary-pointer-button';
+import { EventName } from '../../../declarations/enums/event-name.enum';
 import { PointerType } from '../../../declarations/enums/pointer-type.enum';
 import { type BackgroundPlaneState } from '../../../declarations/interfaces/background-plane-state.interface';
+import { type BackgroundState } from '../../../declarations/interfaces/background-state.interface';
 import { type BackgroundWave } from '../../../declarations/interfaces/background-wave.interface';
 import { type RectSize } from '../../../declarations/types/rect-size.type';
-import { type TupleOfLength } from '../../../declarations/types/tuple-of-length.type';
+import { getDefaultView } from '../../../utilities/get-default-view.utility';
 import { getReducedMotionMediaQueryList } from '../../../utilities/get-reduced-motion-media-query-list.utility';
-import { isArrayOfLength } from '../../../utilities/is-array-of-length.utility';
 import { BackgroundFillMaterial } from './background-fill.material';
 import { BackgroundGridPass } from './background-grid-pass';
 import { BackgroundPlaneNodes } from './background-plane-nodes';
@@ -39,13 +42,12 @@ import { FULL_ENERGY } from './full-energy';
 import { NO_ENERGY } from './no-energy';
 import { WAVE_SLOT_COUNT } from './wave-slot-count';
 
-const EXPECTED_RESIZE_OBSERVER_ENTRIES_COUNT = 1;
 const RESIZE_OBSERVER_ENTRIES_DEBOUNCE_TIME_MILLISECONDS = 250;
-const MAXIMUM_PIXEL_RATIO = 2;
 const ACCENT_COLOR_PROPERTY_NAME = '--accent-color';
 const FLOAT_COLOR_BUFFER_EXTENSION_NAME = 'EXT_color_buffer_float';
 const STROKE_WIDTH = 10;
 const CELL_SIZE = 100;
+const DEFAULT_MAXIMUM_TEXTURE_DIMENSION = 8192;
 const FILL_STATE_REPEAT_DISTANCE = CELL_SIZE * FILL_STATE_CELL_ROW_COUNT;
 const FILL_STATE_TEXEL_ROW_COUNT = FILL_STATE_CELL_ROW_COUNT / FILL_STATE_CELLS_PER_TEXEL;
 const FILL_STATE_TARGET_OPTIONS: RenderTargetOptions = {
@@ -60,9 +62,12 @@ const STOPPED_AUTO_MOVEMENT_DISTANCE_PER_MILLISECOND = 0;
 const TILT_SPRING_STIFFNESS = 120;
 const TILT_SPRING_DAMPING = 14;
 const TILT_SPRING_MASS = 1;
+const PAGE_APPEARANCE_SPRING_OPTIONS: SpringOptions = {
+  visualDuration: 0.9,
+  bounce: 0
+};
 const NO_POINTER_RELEASE_TIME_STAMP = Infinity;
 const NO_PRESS_START_TIME_STAMP = Infinity;
-const PRIMARY_BUTTON = 0;
 const NO_PRESS_DURATION_MILLISECONDS = 0;
 const CHARGE_EASING = cubicBezier(0.25, 1, 0.5, 1);
 const NO_DENT_STRENGTH = 0;
@@ -99,15 +104,12 @@ interface BackgroundSceneParameters {
   readonly cellDentShading: number;
   readonly cellGlowHeightFraction: number;
   readonly cellGlowLeanDegrees: number;
-  readonly initialTargetTilt: number;
+  readonly initialState: BackgroundState;
   readonly errorHandler: ErrorHandler;
 }
 
-interface BackgroundSceneFrame {
+interface BackgroundSceneFrame extends BackgroundState {
   readonly timeStamp: DOMHighResTimeStamp;
-  readonly targetTilt: number;
-  readonly autoMovementSpeedFactor: number;
-  readonly contentScrollDistance: number;
 }
 
 interface ClientPoint {
@@ -142,16 +144,11 @@ export class BackgroundScene {
 
   private readonly waveLifetimeMilliseconds: number;
 
+  private readonly validateResizeObserverEntries = type([type.instanceOf(ResizeObserverEntry)]);
+
   private readonly resizeDebouncer = new Debouncer(
     (entries: ResizeObserverEntry[]) => {
-      if (!isArrayOfLength(entries, EXPECTED_RESIZE_OBSERVER_ENTRIES_COUNT)) {
-        throw new Error(
-          `Expected ResizeObserver to monitor only single element, but looks like it monitors [${entries.length}] elements`
-        );
-      }
-
-      const [observedEntry]: TupleOfLength<ResizeObserverEntry, typeof EXPECTED_RESIZE_OBSERVER_ENTRIES_COUNT> =
-        entries;
+      const [observedEntry] = this.validateResizeObserverEntries.assert(entries);
       this.resize(observedEntry.contentRect);
     },
     { wait: RESIZE_OBSERVER_ENTRIES_DEBOUNCE_TIME_MILLISECONDS }
@@ -163,11 +160,21 @@ export class BackgroundScene {
 
   private readonly timer = new Timer();
 
-  private readonly reducedMotionMediaQueryList = getReducedMotionMediaQueryList();
+  private readonly ownerDocument: Document;
+
+  private readonly reducedMotionMediaQueryList: MediaQueryList;
 
   private readonly targetTiltMotionValue: MotionValue<number>;
 
   private readonly springTiltMotionValue: MotionValue<number>;
+
+  private readonly targetLineReductionMotionValue: MotionValue<number>;
+
+  private readonly springLineReductionMotionValue: MotionValue<number>;
+
+  private readonly targetFillBrightnessMotionValue: MotionValue<number>;
+
+  private readonly springFillBrightnessMotionValue: MotionValue<number>;
 
   private readonly getChargeLevel: SingleTransformer<number, number>;
 
@@ -220,12 +227,15 @@ export class BackgroundScene {
     cellDentShading,
     cellGlowHeightFraction,
     cellGlowLeanDegrees,
-    initialTargetTilt,
+    initialState,
     errorHandler
   }: BackgroundSceneParameters) {
     const ownerDocument = canvas.ownerDocument;
+    const defaultView = getDefaultView(ownerDocument);
     const waveFillFadeDurationMilliseconds = cellFadeDurationMilliseconds / cellWaveFillFadeSpeedFactor;
 
+    this.ownerDocument = ownerDocument;
+    this.reducedMotionMediaQueryList = getReducedMotionMediaQueryList(ownerDocument);
     this.errorHandler = errorHandler;
     this.renderer = new WebGPURenderer({
       powerPreference: 'low-power',
@@ -240,7 +250,7 @@ export class BackgroundScene {
       planeNodes: this.planeNodes,
       fillState: this.fillStateDestinationTarget.texture,
       strokeColor: new Color(
-        getComputedStyle(ownerDocument.documentElement).getPropertyValue(ACCENT_COLOR_PROPERTY_NAME).trim()
+        defaultView.getComputedStyle(ownerDocument.documentElement).getPropertyValue(ACCENT_COLOR_PROPERTY_NAME).trim()
       ),
       strokeWidth: STROKE_WIDTH,
       dentDepth: cellDentDepth,
@@ -267,12 +277,22 @@ export class BackgroundScene {
       cellWaveStepDurationMilliseconds + waveFillFadeDurationMilliseconds
     );
 
-    this.targetTiltMotionValue = motionValue(initialTargetTilt);
+    this.targetTiltMotionValue = motionValue(initialState.tilt);
     this.springTiltMotionValue = springValue(this.targetTiltMotionValue, {
       stiffness: TILT_SPRING_STIFFNESS,
       damping: TILT_SPRING_DAMPING,
       mass: TILT_SPRING_MASS
     });
+    this.targetLineReductionMotionValue = motionValue(initialState.lineReduction);
+    this.springLineReductionMotionValue = springValue(
+      this.targetLineReductionMotionValue,
+      PAGE_APPEARANCE_SPRING_OPTIONS
+    );
+    this.targetFillBrightnessMotionValue = motionValue(initialState.fillBrightness);
+    this.springFillBrightnessMotionValue = springValue(
+      this.targetFillBrightnessMotionValue,
+      PAGE_APPEARANCE_SPRING_OPTIONS
+    );
 
     this.getChargeLevel = interpolate(
       [NO_PRESS_DURATION_MILLISECONDS, cellChargeDurationMilliseconds],
@@ -301,22 +321,22 @@ export class BackgroundScene {
       passive: true,
       signal: this.disposalController.signal
     };
-    window.addEventListener(
-      'pointerdown',
+    defaultView.addEventListener(
+      EventName.PointerDown,
       (event: PointerEvent) => {
         this.trackMouseOrPen(event);
       },
       inputListenerOptions
     );
-    window.addEventListener(
-      'pointermove',
+    defaultView.addEventListener(
+      EventName.PointerMove,
       (event: PointerEvent) => {
         this.trackMouseOrPen(event);
       },
       inputListenerOptions
     );
     ownerDocument.addEventListener(
-      'pointerout',
+      EventName.PointerOut,
       (event: PointerEvent) => {
         if (event.pointerType === PointerType.Touch || event.relatedTarget !== null) {
           return;
@@ -326,8 +346,8 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
-      'touchstart',
+    defaultView.addEventListener(
+      EventName.TouchStart,
       (event: TouchEvent) => {
         const startedTouch = event.changedTouches.item(0);
         if (startedTouch === null) {
@@ -339,8 +359,8 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
-      'touchmove',
+    defaultView.addEventListener(
+      EventName.TouchMove,
       (event: TouchEvent) => {
         const activeTouch = this.getActiveTouch(event);
         if (activeTouch === undefined) {
@@ -351,24 +371,24 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
-      'touchend',
+    defaultView.addEventListener(
+      EventName.TouchEnd,
       (event: TouchEvent) => {
         this.releaseActiveTouch(event);
       },
       inputListenerOptions
     );
-    window.addEventListener(
-      'touchcancel',
+    defaultView.addEventListener(
+      EventName.TouchCancel,
       (event: TouchEvent) => {
         this.releaseActiveTouch(event);
       },
       inputListenerOptions
     );
-    window.addEventListener(
-      'pointerdown',
+    defaultView.addEventListener(
+      EventName.PointerDown,
       (event: PointerEvent) => {
-        if (!event.isPrimary || event.button !== PRIMARY_BUTTON) {
+        if (!event.isPrimary || event.button !== PRIMARY_POINTER_BUTTON) {
           return;
         }
 
@@ -376,8 +396,8 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
-      'pointerup',
+    defaultView.addEventListener(
+      EventName.PointerUp,
       (event: PointerEvent) => {
         if (!event.isPrimary || this.pressStartTimeStamp === NO_PRESS_START_TIME_STAMP) {
           return;
@@ -408,8 +428,8 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
-      'pointercancel',
+    defaultView.addEventListener(
+      EventName.PointerCancel,
       (event: PointerEvent) => {
         if (!event.isPrimary) {
           return;
@@ -419,8 +439,8 @@ export class BackgroundScene {
       },
       inputListenerOptions
     );
-    window.addEventListener(
-      'blur',
+    defaultView.addEventListener(
+      EventName.Blur,
       () => {
         this.pressStartTimeStamp = NO_PRESS_START_TIME_STAMP;
       },
@@ -438,7 +458,9 @@ export class BackgroundScene {
     this.isRendererInitialized = true;
     this.renderer.initRenderTarget(this.fillStateSourceTarget);
     this.renderer.initRenderTarget(this.fillStateDestinationTarget);
-    this.isFillStateRenderable = this.isFloatColorBufferSupported();
+    const context = this.renderer.getContext();
+    this.isFillStateRenderable =
+      !(context instanceof WebGL2RenderingContext) || context.getExtension(FLOAT_COLOR_BUFFER_EXTENSION_NAME) !== null;
     if (!this.isFillStateRenderable) {
       this.errorHandler.handleError(
         new Error(
@@ -453,13 +475,17 @@ export class BackgroundScene {
 
   public renderFrame({
     timeStamp,
-    targetTilt,
+    tilt,
     autoMovementSpeedFactor,
-    contentScrollDistance
+    contentScrollDistance,
+    lineReduction,
+    fillBrightness
   }: BackgroundSceneFrame): void {
     const isReducedMotionPreferred = this.reducedMotionMediaQueryList.matches;
 
-    this.targetTiltMotionValue.set(targetTilt);
+    this.targetTiltMotionValue.set(tilt);
+    this.targetLineReductionMotionValue.set(lineReduction);
+    this.targetFillBrightnessMotionValue.set(fillBrightness);
 
     this.timer.update(timeStamp);
     const elapsedTimeMilliseconds = this.timer.getDelta() * MILLISECONDS_PER_SECOND;
@@ -488,7 +514,7 @@ export class BackgroundScene {
     );
 
     const planeState: BackgroundPlaneState = {
-      tilt: isReducedMotionPreferred ? targetTilt : this.springTiltMotionValue.get(),
+      tilt: isReducedMotionPreferred ? tilt : this.springTiltMotionValue.get(),
       gridOffset: gridDistance % CELL_SIZE,
       rowShift: Math.floor(gridDistance / CELL_SIZE)
     };
@@ -505,7 +531,9 @@ export class BackgroundScene {
       timeStamp,
       chargeLevel,
       chargeHeightLevel: isReducedMotionPreferred ? FULL_ENERGY : chargeLevel,
-      waves: this.waves
+      waves: this.waves,
+      lineReduction: this.springLineReductionMotionValue.get(),
+      fillBrightness: this.springFillBrightnessMotionValue.get()
     });
     this.fillMaterial.setFrameState({
       elapsedTimeMilliseconds,
@@ -539,6 +567,10 @@ export class BackgroundScene {
     this.timer.dispose();
     this.springTiltMotionValue.destroy();
     this.targetTiltMotionValue.destroy();
+    this.springLineReductionMotionValue.destroy();
+    this.targetLineReductionMotionValue.destroy();
+    this.springFillBrightnessMotionValue.destroy();
+    this.targetFillBrightnessMotionValue.destroy();
     this.springDentStrengthMotionValue.destroy();
     this.targetDentStrengthMotionValue.destroy();
     this.fillMaterial.dispose();
@@ -558,30 +590,27 @@ export class BackgroundScene {
     });
   }
 
-  private isFloatColorBufferSupported(): boolean {
-    const context = this.renderer.getContext();
-    if (!(context instanceof WebGL2RenderingContext)) {
-      return true;
-    }
-
-    return context.getExtension(FLOAT_COLOR_BUFFER_EXTENSION_NAME) !== null;
-  }
-
   private resize(size: RectSize): void {
-    this.applyPixelRatio();
+    this.applyPixelRatio(size);
     this.renderer.setSize(size.width, size.height);
     this.planeNodes.setSize(size);
   }
 
-  private applyPixelRatio(): void {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAXIMUM_PIXEL_RATIO));
+  private applyPixelRatio({ width, height }: RectSize): void {
+    this.renderer.setPixelRatio(
+      Math.min(
+        getDefaultView(this.ownerDocument).devicePixelRatio,
+        DEFAULT_MAXIMUM_TEXTURE_DIMENSION / Math.max(width, height)
+      )
+    );
   }
 
   private observePixelRatioChange(): void {
-    window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener(
-      'change',
+    const defaultView = getDefaultView(this.ownerDocument);
+    defaultView.matchMedia(`(resolution: ${defaultView.devicePixelRatio}dppx)`).addEventListener(
+      EventName.Change,
       () => {
-        this.applyPixelRatio();
+        this.applyPixelRatio(this.getCanvasBounds());
         this.observePixelRatioChange();
       },
       { once: true, signal: this.disposalController.signal }

@@ -1,4 +1,4 @@
-export const enum PageEdge {
+export enum PageEdge {
   Start = 'start',
   End = 'end'
 }

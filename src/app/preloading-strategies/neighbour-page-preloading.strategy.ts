@@ -10,15 +10,23 @@ export class NeighbourPagePreloadingStrategy implements PreloadingStrategy {
   private readonly router = inject(Router);
 
   public preload(route: Route, load: () => Observable<unknown>): Observable<unknown> {
-    const pageSnapshot = NeighbourPagePreloadingStrategy.getDeepestSnapshot(this.router.routerState.snapshot.root);
-    const sequenceRoute = pageSnapshot.parent?.routeConfig;
-    if (sequenceRoute?.data?.[RouteDataKey.IsPageSequence] !== true) {
+    const sequenceSnapshot = NeighbourPagePreloadingStrategy.getDeepestSnapshot(
+      this.router.routerState.snapshot.root
+    ).pathFromRoot.find((snapshot: ActivatedRouteSnapshot) =>
+      NeighbourPagePreloadingStrategy.isPageSequenceSnapshot(snapshot)
+    );
+    if (sequenceSnapshot === undefined) {
       return of(null);
     }
 
-    const pageRoutes: readonly Route[] | undefined = sequenceRoute.children;
+    const pageRoutes: readonly Route[] | undefined = sequenceSnapshot.routeConfig?.children;
     if (pageRoutes === undefined) {
       throw new Error('Expected the page sequence route to declare its page routes');
+    }
+
+    const pageSnapshot = sequenceSnapshot.firstChild;
+    if (pageSnapshot === null) {
+      throw new Error('Expected the page sequence route to render one of its page routes');
     }
 
     const neighbourPageRoutes: ReadonlySet<Route | undefined> = new Set<Route | undefined>(
@@ -37,5 +45,9 @@ export class NeighbourPagePreloadingStrategy implements PreloadingStrategy {
     return snapshot.firstChild === null
       ? snapshot
       : NeighbourPagePreloadingStrategy.getDeepestSnapshot(snapshot.firstChild);
+  }
+
+  private static isPageSequenceSnapshot(snapshot: ActivatedRouteSnapshot): boolean {
+    return snapshot.routeConfig?.data?.[RouteDataKey.IsPageSequence] === true;
   }
 }

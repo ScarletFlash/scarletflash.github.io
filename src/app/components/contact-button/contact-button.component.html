@@ -1,0 +1,33 @@
+<a
+  [href]="href()"
+  [attr.target]="isEmailLink() ? null : '_blank'"
+  [attr.rel]="isEmailLink() ? null : 'noopener noreferrer'"
+  class="group grid rounded-md outline-offset-8 outline-accent transition-shadow select-none hover:shadow-[0_0_24px_var(--color-gray-300)] focus-visible:shadow-[0_0_24px_var(--color-gray-300)] focus-visible:outline motion-reduce:transition-none"
+>
+  <section
+    appPageSlideLayer
+    class="col-start-1 row-start-1 translate-x-1.5 translate-y-1.5 rounded-md border border-gray-300/10 bg-gray-300/25 backdrop-blur-sm transition-transform group-hover:translate-0 group-focus-visible:translate-0 motion-reduce:transition-none"
+    aria-hidden="true"
+  ></section>
+
+  <section
+    #face
+    appPageSlideLayer
+    class="relative col-start-1 row-start-1 flex justify-center rounded-md border"
+  >
+    <section
+      #content
+      class="flex w-max items-center gap-3 px-4 py-3"
+    >
+      <img
+        [ngSrc]="iconSrc()"
+        alt=""
+        width="24"
+        height="24"
+        class="pointer-events-none invert"
+      />
+
+      <span class="text-nowrap">{{ title() }}</span>
+    </section>
+  </section>
+</a>

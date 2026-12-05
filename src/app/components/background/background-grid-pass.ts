@@ -16,6 +16,7 @@ import {
   min,
   mix,
   mod,
+  round,
   screenUV,
   select,
   smoothstep,
@@ -83,19 +84,13 @@ interface BackgroundGridPassFrameState {
   readonly chargeLevel: number;
   readonly chargeHeightLevel: number;
   readonly waves: readonly BackgroundWave[];
+  readonly lineReduction: number;
+  readonly fillBrightness: number;
 }
 
 interface DentedPoint {
   readonly gridPosition: Node<'vec2'>;
   readonly strength: Node<'float'>;
-}
-
-interface GridSurface {
-  readonly planePoint: BackgroundPlanePoint;
-  readonly dentCenterGridPosition: Node<'vec2'>;
-  readonly dentRadius: Node<'float'>;
-  readonly dentedPoint: DentedPoint;
-  readonly planeFootprint: Node<'vec2'>;
 }
 
 interface GlowRay {
@@ -122,6 +117,17 @@ interface WallHits {
 interface GridGlow {
   readonly glow: Node<'float'>;
   readonly waveFill: Node<'float'>;
+}
+
+interface GridSurface {
+  readonly fill: Node<'float'>;
+  readonly grid: Node<'float'>;
+  readonly dentShading: Node<'float'>;
+  readonly visibility: Node<'float'>;
+}
+
+interface GetFragmentColorParameters extends GridGlow {
+  readonly gridSurface: GridSurface;
 }
 
 interface GetDentedPointParameters {
@@ -165,7 +171,7 @@ interface WaveLanePositions {
 
 interface GetChargeGlowParameters {
   readonly ray: GlowRay;
-  readonly surface: GridSurface;
+  readonly planePoint: BackgroundPlanePoint;
 }
 
 interface LoopIteration {
@@ -177,11 +183,6 @@ interface RenderGlowScopeParameters {
   readonly glowScope: GlowScope;
 }
 
-interface GetGridGlowParameters {
-  readonly glowScope: GlowScope;
-  readonly surface: GridSurface;
-}
-
 const GLOW_SCOPES: readonly GlowScope[] = [GlowScope.ChargeAndWaves, GlowScope.Charge, GlowScope.None];
 const RELEASE_AGE_MILLISECONDS = 0;
 const STROKE_WIDTH_SCALE = 0.1;
@@ -190,6 +191,11 @@ const HORIZONTAL_SMOOTHNESS_FACTOR = 0.7;
 const SMOOTHNESS_FACTOR_BY_AXIS = vec2(VERTICAL_SMOOTHNESS_FACTOR, HORIZONTAL_SMOOTHNESS_FACTOR);
 const PIXEL_FOOTPRINT_SMOOTHNESS_FACTOR = 0.5;
 const CELL_CENTER_OFFSET = 0.5;
+const CROSSING_LINE_BRIGHTNESS = 0.5;
+const PIXEL_CENTER_OFFSET = 0.5;
+const MINIMUM_LINE_PIXEL_WIDTH = 1;
+const CROSSING_EXTENSION_PIXEL_COUNT = 1;
+const PIXEL_SNAPPING_TOLERANCE = 0.01;
 const MINIMUM_DIVISOR_MAGNITUDE = 0.0001;
 const NO_GLOW = 0;
 const NO_GLOW_NODE = float(NO_GLOW);
@@ -235,6 +241,10 @@ export class BackgroundGridPass {
   private readonly glowLeanTangent: Node<'float'>;
 
   private readonly chargeLevel = uniform(0);
+
+  private readonly lineReduction = uniform(0);
+
+  private readonly fillBrightness = uniform(1);
 
   private readonly chargeHeightLevel = uniform(0);
 
@@ -303,7 +313,221 @@ export class BackgroundGridPass {
     this.wavePointerPositions = uniformArray<'vec2'>(this.wavePointerPositionValues, 'vec2');
     this.wavePlaneStates = uniformArray<'vec3'>(this.wavePlaneStateValues, 'vec3');
     this.materialByGlowScope = new Map(
-      GLOW_SCOPES.map((glowScope: GlowScope) => [glowScope, this.createMaterial(glowScope)])
+      GLOW_SCOPES.map((glowScope: GlowScope) => {
+        const material = new NodeMaterial();
+        material.transparent = true;
+        material.fragmentNode = Fn(() => {
+          const { canvasSize, tilt, gridOffset, cellSize } = this.planeNodes;
+          const planePoint = this.planeNodes.getPlanePoint({
+            canvasPosition: vec2(screenUV.x, float(1).sub(screenUV.y)).mul(canvasSize),
+            tilt,
+            gridOffset
+          });
+          const dentCenterGridPosition = this.planeNodes.getPlanePoint({
+            canvasPosition: this.dentCenter,
+            tilt,
+            gridOffset
+          }).gridPosition;
+          const dentRadius = max(canvasSize.x, canvasSize.y).mul(this.dentRadiusFraction).toVar();
+          const dentedPoint = this.getDentedPoint({
+            gridPosition: planePoint.gridPosition,
+            dentCenterGridPosition,
+            dentRadius
+          });
+          const planeFootprint = fwidth(dentedPoint.gridPosition).toVar();
+          const antialiasingWidth = planeFootprint.mul(PIXEL_FOOTPRINT_SMOOTHNESS_FACTOR);
+          const drawnHalfWidth = max(antialiasingWidth, this.strokeHalfWidth);
+          const smoothWidth = max(antialiasingWidth, SMOOTHNESS_FACTOR_BY_AXIS.mul(this.strokeHalfWidth));
+          const cellPosition = fract(dentedPoint.gridPosition.div(cellSize));
+          const lineDistance = min(cellPosition, float(1).sub(cellPosition)).mul(cellSize);
+          const lineFactor = float(1)
+            .sub(smoothstep(drawnHalfWidth.sub(smoothWidth), drawnHalfWidth.add(smoothWidth), lineDistance))
+            .mul(this.strokeHalfWidth)
+            .div(drawnHalfWidth);
+          const linePixelHalfWidth = max(
+            round(drawnHalfWidth.div(planeFootprint).div(HALF_FACTOR)),
+            MINIMUM_LINE_PIXEL_WIDTH
+          ).mul(HALF_FACTOR);
+          const signedLinePixelOffset = cellPosition.sub(round(cellPosition)).mul(cellSize).div(planeFootprint);
+          const linePixelDistance = abs(
+            floor(signedLinePixelOffset.sub(linePixelHalfWidth).add(PIXEL_SNAPPING_TOLERANCE))
+              .add(PIXEL_CENTER_OFFSET)
+              .add(linePixelHalfWidth)
+          );
+          const crossingStrokeFactor = float(1).sub(step(linePixelHalfWidth, linePixelDistance));
+          const crossingFactor = float(1).sub(
+            step(linePixelHalfWidth.add(CROSSING_EXTENSION_PIXEL_COUNT), linePixelDistance)
+          );
+          const crossingLineFactor = min(
+            1,
+            crossingStrokeFactor.x.mul(crossingFactor.y).add(crossingStrokeFactor.y.mul(crossingFactor.x))
+          ).mul(CROSSING_LINE_BRIGHTNESS);
+          const gridFactor = mix(min(1, lineFactor.x.add(lineFactor.y)), crossingLineFactor, this.lineReduction);
+          const dentShadingFactor = float(1).sub(this.dentShading.mul(dentedPoint.strength));
+          const storedFill = getStoredFillLevel({
+            fillState: this.fillState,
+            fillStateCell: this.planeNodes.getFillStateCell({
+              gridPosition: dentedPoint.gridPosition,
+              rowShift: this.planeNodes.rowShift
+            })
+          });
+          const easedFill = smoothstep(EMPTY_FILL, FULL_FILL, storedFill);
+          const gridSurface: GridSurface = {
+            fill: easedFill,
+            grid: gridFactor,
+            dentShading: dentShadingFactor,
+            visibility: planePoint.visibility
+          };
+
+          if (glowScope === GlowScope.None) {
+            return this.getFragmentColor({ glow: NO_GLOW_NODE, waveFill: EMPTY_FILL_NODE, gridSurface });
+          }
+
+          const cameraHeight = planePoint.cameraPosition.z;
+          const lowestHeight = max(
+            NO_GLOW_HEIGHT,
+            cameraHeight.mul(float(1).sub(float(FADE_END_DEPTH_RATIO).div(planePoint.depthRatio)))
+          ).toVar();
+          const highestHeight = min(this.glowHeight, cameraHeight.mul(HIGHEST_GLOW_HEIGHT_FACTOR)).toVar();
+          const heightSpan = max(highestHeight.sub(lowestHeight), MINIMUM_DIVISOR_MAGNITUDE);
+          const planeRayDisplacement = planePoint.cameraPosition.xy.sub(planePoint.gridPosition).div(cameraHeight);
+          const lowestPosition = this.getDentedPoint({
+            gridPosition: planePoint.gridPosition.add(planeRayDisplacement.mul(lowestHeight)),
+            dentCenterGridPosition,
+            dentRadius
+          }).gridPosition;
+          const highestPosition = this.getDentedPoint({
+            gridPosition: planePoint.gridPosition.add(planeRayDisplacement.mul(lowestHeight.add(heightSpan))),
+            dentCenterGridPosition,
+            dentRadius
+          }).gridPosition;
+          const displacement = highestPosition.sub(lowestPosition).div(heightSpan).toVar();
+          const basePosition = lowestPosition.sub(displacement.mul(lowestHeight)).toVar();
+          const wallSlopes = displacement.yyxx.sub(WALL_OUTWARD_DIRECTIONS.mul(this.glowLeanTangent)).toVar();
+          const ray: GlowRay = {
+            basePosition,
+            displacement,
+            basePixelFootprint: fwidth(basePosition).toVar(),
+            displacementPixelFootprint: fwidth(displacement).toVar(),
+            wallSlopes,
+            wallHeightRates: mix(NEGATIVE_SIGNS, POSITIVE_SIGNS, step(0, wallSlopes))
+              .div(max(abs(wallSlopes), MINIMUM_DIVISOR_MAGNITUDE))
+              .toVar(),
+            lowestHeight,
+            highestHeight,
+            lowestPosition,
+            highestPosition,
+            depthRatio: planePoint.depthRatio,
+            cameraHeight
+          };
+
+          if (glowScope === GlowScope.Charge) {
+            return this.getFragmentColor({
+              glow: this.getChargeGlow({ ray, planePoint }),
+              waveFill: EMPTY_FILL_NODE,
+              gridSurface
+            });
+          }
+
+          const glow = this.getChargeGlow({ ray, planePoint }).toVar();
+          const waveFill = EMPTY_FILL_NODE.toVar();
+          const rayRegionSpread = ray.highestHeight.mul(this.glowLeanTangent);
+          const rayRegionMinimum = min(ray.lowestPosition, ray.highestPosition).sub(rayRegionSpread).toVar();
+          const rayRegionMaximum = max(ray.lowestPosition, ray.highestPosition).add(rayRegionSpread).toVar();
+
+          Loop(this.waveCount, ({ i: slot }: LoopIteration) => {
+            const originCell = this.planeNodes.getPointerCellAtPlaneState({
+              canvasPosition: this.wavePointerPositions.element(slot),
+              planeState: this.wavePlaneStates.element(slot)
+            });
+            const originCellOrigin = this.getNearestCellOrigin({
+              fillStateCell: originCell.fillStateCell,
+              anchorGridPosition: planePoint.cameraPosition.xy
+            });
+            const crossRegionGaps = max(
+              originCellOrigin.sub(rayRegionMaximum),
+              rayRegionMinimum.sub(originCellOrigin).sub(cellSize)
+            );
+
+            If(originCell.isOnPlane.not().or(min(crossRegionGaps.x, crossRegionGaps.y).greaterThan(NO_GAP)), () => {
+              Continue();
+            });
+
+            const frontPosition = this.waveAgesMilliseconds
+              .element(slot)
+              .div(this.waveStepDurationMilliseconds)
+              .toVar();
+            const frontDistance = frontPosition.mul(cellSize).toVar();
+            const sideHits = this.getWallHits({ ray, cellOrigin: originCellOrigin, frontDistance: NO_FRONT_DISTANCE });
+            const sideLaneDistances = abs(sideHits.crossOffsets).sub(sideHits.halfSpanLengths).toVar();
+            const frontLevels = this.getWaveLevels({ slot, lanePositions: vec4(frontPosition) }).toVar();
+            const sideLevels = this.getWaveLevels({ slot, lanePositions: sideLaneDistances.div(cellSize) }).toVar();
+            const planeLaneOffsets = abs(
+              dentedPoint.gridPosition.sub(originCellOrigin).div(cellSize).sub(CELL_CENTER_OFFSET)
+            ).toVar();
+            const planeLanePosition = max(planeLaneOffsets.x, planeLaneOffsets.y).sub(CELL_CENTER_OFFSET).toVar();
+            const planeLaneFootprint = select(
+              planeLaneOffsets.x.greaterThan(planeLaneOffsets.y),
+              planeFootprint.x,
+              planeFootprint.y
+            ).div(cellSize);
+            const planeCellDistances = vec4(floor(planeLanePosition).add(NEXT_CELL_DISTANCE));
+            const planeCellArrivalAgeMilliseconds = this.getArrivalAgesMilliseconds({
+              slot,
+              lanePositions: planeCellDistances
+            }).x.toVar();
+            const passedLevel = step(NO_ARRIVAL_AGE_MILLISECONDS, planeCellArrivalAgeMilliseconds).mul(
+              max(
+                this.getPassageLevels({ slot, lanePositions: planeCellDistances }).x.sub(
+                  planeCellArrivalAgeMilliseconds.div(this.waveFillFadeDurationMilliseconds)
+                ),
+                NO_ENERGY
+              )
+            );
+            const crossingFill = smoothstep(NO_ENERGY, FULL_ENERGY, frontLevels.x)
+              .mul(step(floor(frontPosition), planeLanePosition))
+              .mul(
+                clamp(
+                  frontPosition.sub(planeLanePosition).div(planeLaneFootprint).add(HALF_COVERAGE),
+                  NO_COVERAGE,
+                  FULL_COVERAGE
+                )
+              );
+
+            waveFill.assign(
+              max(
+                waveFill,
+                step(min(planeLaneOffsets.x, planeLaneOffsets.y), CELL_CENTER_OFFSET)
+                  .mul(step(NO_LANE_POSITION, planeLanePosition))
+                  .mul(max(smoothstep(NO_ENERGY, FULL_ENERGY, passedLevel), crossingFill))
+              )
+            );
+            glow.addAssign(
+              this.getFrontGlow({
+                ray,
+                cellOrigin: originCellOrigin,
+                frontDistance,
+                frontBrightnessLevels: frontLevels,
+                frontHeightLevels: frontLevels
+              })
+            );
+            glow.addAssign(
+              this.getWallGlow({
+                ray,
+                heights: sideHits.heights,
+                spanStartDistances: sideLaneDistances,
+                spanEndDistances: frontDistance.sub(sideLaneDistances),
+                brightnessLevels: sideLevels,
+                heightLevels: sideLevels
+              })
+            );
+          });
+
+          return this.getFragmentColor({ glow, waveFill, gridSurface });
+        })();
+
+        return [glowScope, material];
+      })
     );
     this.quad = new QuadMesh(this.getMaterial(this.glowScope));
   }
@@ -315,7 +539,9 @@ export class BackgroundGridPass {
     timeStamp,
     chargeLevel,
     chargeHeightLevel,
-    waves
+    waves,
+    lineReduction,
+    fillBrightness
   }: BackgroundGridPassFrameState): void {
     if (waves.length > WAVE_SLOT_COUNT) {
       throw new Error(`Expected at most [${WAVE_SLOT_COUNT}] waves, but got [${waves.length}]`);
@@ -326,6 +552,8 @@ export class BackgroundGridPass {
     this.dentStrength.value = dentStrength;
     this.chargeLevel.value = chargeLevel;
     this.chargeHeightLevel.value = chargeHeightLevel;
+    this.lineReduction.value = lineReduction;
+    this.fillBrightness.value = fillBrightness;
     this.waveCount.value = waves.length;
     waves.forEach((wave: BackgroundWave, slot: number) => {
       this.wavePointerPositionValues[slot].copy(wave.pointerPosition);
@@ -367,61 +595,6 @@ export class BackgroundGridPass {
     return material;
   }
 
-  private createMaterial(glowScope: GlowScope): NodeMaterial {
-    const material = new NodeMaterial();
-    material.transparent = true;
-    material.fragmentNode = Fn(() => {
-      const { canvasSize, tilt, gridOffset, cellSize } = this.planeNodes;
-      const planePoint = this.planeNodes.getPlanePoint({
-        canvasPosition: vec2(screenUV.x, float(1).sub(screenUV.y)).mul(canvasSize),
-        tilt,
-        gridOffset
-      });
-      const dentCenterGridPosition = this.planeNodes.getPlanePoint({
-        canvasPosition: this.dentCenter,
-        tilt,
-        gridOffset
-      }).gridPosition;
-      const dentRadius = max(canvasSize.x, canvasSize.y).mul(this.dentRadiusFraction).toVar();
-      const dentedPoint = this.getDentedPoint({
-        gridPosition: planePoint.gridPosition,
-        dentCenterGridPosition,
-        dentRadius
-      });
-      const planeFootprint = fwidth(dentedPoint.gridPosition).toVar();
-      const antialiasingWidth = planeFootprint.mul(PIXEL_FOOTPRINT_SMOOTHNESS_FACTOR);
-      const drawnHalfWidth = max(antialiasingWidth, this.strokeHalfWidth);
-      const smoothWidth = max(antialiasingWidth, SMOOTHNESS_FACTOR_BY_AXIS.mul(this.strokeHalfWidth));
-      const cellPosition = fract(dentedPoint.gridPosition.div(cellSize));
-      const lineDistance = min(cellPosition, float(1).sub(cellPosition)).mul(cellSize);
-      const lineFactor = float(1)
-        .sub(smoothstep(drawnHalfWidth.sub(smoothWidth), drawnHalfWidth.add(smoothWidth), lineDistance))
-        .mul(this.strokeHalfWidth)
-        .div(drawnHalfWidth);
-      const gridFactor = min(1, lineFactor.x.add(lineFactor.y));
-      const dentShadingFactor = float(1).sub(this.dentShading.mul(dentedPoint.strength));
-      const storedFill = getStoredFillLevel({
-        fillState: this.fillState,
-        fillStateCell: this.planeNodes.getFillStateCell({
-          gridPosition: dentedPoint.gridPosition,
-          rowShift: this.planeNodes.rowShift
-        })
-      });
-      const easedFill = smoothstep(EMPTY_FILL, FULL_FILL, storedFill);
-      const { glow, waveFill } = this.getGridGlow({
-        glowScope,
-        surface: { planePoint, dentCenterGridPosition, dentRadius, dentedPoint, planeFootprint }
-      });
-      const fillAlpha = min(max(easedFill, waveFill).mul(dentShadingFactor), 1);
-      const lineAlpha = min(gridFactor.mul(dentShadingFactor), 1);
-      const planeAlpha = lineAlpha.add(fillAlpha.mul(float(1).sub(lineAlpha))).mul(planePoint.visibility);
-
-      return vec4(this.strokeColor, min(planeAlpha.add(glow), 1));
-    })();
-
-    return material;
-  }
-
   private getDentedPoint({ gridPosition, dentCenterGridPosition, dentRadius }: GetDentedPointParameters): DentedPoint {
     const dentOffset = gridPosition.sub(dentCenterGridPosition);
     const strength = exp(dot(dentOffset, dentOffset).negate().div(dentRadius.mul(dentRadius)))
@@ -443,47 +616,6 @@ export class BackgroundGridPass {
     ).sub(HALF_FILL_STATE_CELL_GRID_SIZE);
 
     return anchorShiftedCell.add(cellOffset).sub(vec2(0, rowShift)).mul(cellSize).toVar();
-  }
-
-  private getGlowRay({ planePoint, dentCenterGridPosition, dentRadius }: GridSurface): GlowRay {
-    const cameraHeight = planePoint.cameraPosition.z;
-    const lowestHeight = max(
-      NO_GLOW_HEIGHT,
-      cameraHeight.mul(float(1).sub(float(FADE_END_DEPTH_RATIO).div(planePoint.depthRatio)))
-    ).toVar();
-    const highestHeight = min(this.glowHeight, cameraHeight.mul(HIGHEST_GLOW_HEIGHT_FACTOR)).toVar();
-    const heightSpan = max(highestHeight.sub(lowestHeight), MINIMUM_DIVISOR_MAGNITUDE);
-    const planeRayDisplacement = planePoint.cameraPosition.xy.sub(planePoint.gridPosition).div(cameraHeight);
-    const lowestPosition = this.getDentedPoint({
-      gridPosition: planePoint.gridPosition.add(planeRayDisplacement.mul(lowestHeight)),
-      dentCenterGridPosition,
-      dentRadius
-    }).gridPosition;
-    const highestPosition = this.getDentedPoint({
-      gridPosition: planePoint.gridPosition.add(planeRayDisplacement.mul(lowestHeight.add(heightSpan))),
-      dentCenterGridPosition,
-      dentRadius
-    }).gridPosition;
-    const displacement = highestPosition.sub(lowestPosition).div(heightSpan).toVar();
-    const basePosition = lowestPosition.sub(displacement.mul(lowestHeight)).toVar();
-    const wallSlopes = displacement.yyxx.sub(WALL_OUTWARD_DIRECTIONS.mul(this.glowLeanTangent)).toVar();
-
-    return {
-      basePosition,
-      displacement,
-      basePixelFootprint: fwidth(basePosition).toVar(),
-      displacementPixelFootprint: fwidth(displacement).toVar(),
-      wallSlopes,
-      wallHeightRates: mix(NEGATIVE_SIGNS, POSITIVE_SIGNS, step(0, wallSlopes))
-        .div(max(abs(wallSlopes), MINIMUM_DIVISOR_MAGNITUDE))
-        .toVar(),
-      lowestHeight,
-      highestHeight,
-      lowestPosition,
-      highestPosition,
-      depthRatio: planePoint.depthRatio,
-      cameraHeight
-    };
   }
 
   private getWallHits({ ray, cellOrigin, frontDistance }: GetWallHitsParameters): WallHits {
@@ -584,20 +716,7 @@ export class BackgroundGridPass {
     return this.getPassageLevels(parameters).mul(max(fadeLevels, NO_ENERGY));
   }
 
-  private getGridGlow({ glowScope, surface }: GetGridGlowParameters): GridGlow {
-    switch (glowScope) {
-      case GlowScope.None:
-        return { glow: NO_GLOW_NODE, waveFill: EMPTY_FILL_NODE };
-      case GlowScope.Charge:
-        return { glow: this.getChargeGlow({ ray: this.getGlowRay(surface), surface }), waveFill: EMPTY_FILL_NODE };
-      case GlowScope.ChargeAndWaves:
-        return this.getChargeAndWavesGlow(surface);
-      default:
-        throw new Error(`Expected a known glow scope, but got [${String(glowScope)}]`);
-    }
-  }
-
-  private getChargeGlow({ ray, surface }: GetChargeGlowParameters): Node<'float'> {
+  private getChargeGlow({ ray, planePoint }: GetChargeGlowParameters): Node<'float'> {
     const chargedCell = this.planeNodes.getCurrentPointerCell();
 
     return select(
@@ -606,7 +725,7 @@ export class BackgroundGridPass {
         ray,
         cellOrigin: this.getNearestCellOrigin({
           fillStateCell: chargedCell.fillStateCell,
-          anchorGridPosition: surface.planePoint.cameraPosition.xy
+          anchorGridPosition: planePoint.cameraPosition.xy
         }),
         frontDistance: NO_FRONT_DISTANCE,
         frontBrightnessLevels: vec4(this.chargeLevel),
@@ -616,101 +735,13 @@ export class BackgroundGridPass {
     );
   }
 
-  private getChargeAndWavesGlow(surface: GridSurface): GridGlow {
-    const ray = this.getGlowRay(surface);
-    const glow = this.getChargeGlow({ ray, surface }).toVar();
-    const waveFill = EMPTY_FILL_NODE.toVar();
-    const rayRegionSpread = ray.highestHeight.mul(this.glowLeanTangent);
-    const rayRegionMinimum = min(ray.lowestPosition, ray.highestPosition).sub(rayRegionSpread).toVar();
-    const rayRegionMaximum = max(ray.lowestPosition, ray.highestPosition).add(rayRegionSpread).toVar();
+  private getFragmentColor({ glow, waveFill, gridSurface }: GetFragmentColorParameters): Node<'vec4'> {
+    const fillAlpha = min(max(gridSurface.fill, waveFill).mul(gridSurface.dentShading), 1);
+    const lineAlpha = min(gridSurface.grid.mul(gridSurface.dentShading), 1);
+    const lineCoverage = lineAlpha.mul(gridSurface.visibility);
+    const fillCoverage = fillAlpha.mul(float(1).sub(lineAlpha)).mul(gridSurface.visibility);
+    const lightCoverage = min(fillCoverage.add(glow), 1).mul(this.fillBrightness);
 
-    Loop(this.waveCount, ({ i: slot }: LoopIteration) => {
-      const { cellSize } = this.planeNodes;
-      const { planePoint, dentedPoint, planeFootprint } = surface;
-      const originCell = this.planeNodes.getPointerCellAtPlaneState({
-        canvasPosition: this.wavePointerPositions.element(slot),
-        planeState: this.wavePlaneStates.element(slot)
-      });
-      const originCellOrigin = this.getNearestCellOrigin({
-        fillStateCell: originCell.fillStateCell,
-        anchorGridPosition: planePoint.cameraPosition.xy
-      });
-      const crossRegionGaps = max(
-        originCellOrigin.sub(rayRegionMaximum),
-        rayRegionMinimum.sub(originCellOrigin).sub(cellSize)
-      );
-
-      If(originCell.isOnPlane.not().or(min(crossRegionGaps.x, crossRegionGaps.y).greaterThan(NO_GAP)), () => {
-        Continue();
-      });
-
-      const frontPosition = this.waveAgesMilliseconds.element(slot).div(this.waveStepDurationMilliseconds).toVar();
-      const frontDistance = frontPosition.mul(cellSize).toVar();
-      const sideHits = this.getWallHits({ ray, cellOrigin: originCellOrigin, frontDistance: NO_FRONT_DISTANCE });
-      const sideLaneDistances = abs(sideHits.crossOffsets).sub(sideHits.halfSpanLengths).toVar();
-      const frontLevels = this.getWaveLevels({ slot, lanePositions: vec4(frontPosition) }).toVar();
-      const sideLevels = this.getWaveLevels({ slot, lanePositions: sideLaneDistances.div(cellSize) }).toVar();
-      const planeLaneOffsets = abs(
-        dentedPoint.gridPosition.sub(originCellOrigin).div(cellSize).sub(CELL_CENTER_OFFSET)
-      ).toVar();
-      const planeLanePosition = max(planeLaneOffsets.x, planeLaneOffsets.y).sub(CELL_CENTER_OFFSET).toVar();
-      const planeLaneFootprint = select(
-        planeLaneOffsets.x.greaterThan(planeLaneOffsets.y),
-        planeFootprint.x,
-        planeFootprint.y
-      ).div(cellSize);
-      const planeCellDistances = vec4(floor(planeLanePosition).add(NEXT_CELL_DISTANCE));
-      const planeCellArrivalAgeMilliseconds = this.getArrivalAgesMilliseconds({
-        slot,
-        lanePositions: planeCellDistances
-      }).x.toVar();
-      const passedLevel = step(NO_ARRIVAL_AGE_MILLISECONDS, planeCellArrivalAgeMilliseconds).mul(
-        max(
-          this.getPassageLevels({ slot, lanePositions: planeCellDistances }).x.sub(
-            planeCellArrivalAgeMilliseconds.div(this.waveFillFadeDurationMilliseconds)
-          ),
-          NO_ENERGY
-        )
-      );
-      const crossingFill = smoothstep(NO_ENERGY, FULL_ENERGY, frontLevels.x)
-        .mul(step(floor(frontPosition), planeLanePosition))
-        .mul(
-          clamp(
-            frontPosition.sub(planeLanePosition).div(planeLaneFootprint).add(HALF_COVERAGE),
-            NO_COVERAGE,
-            FULL_COVERAGE
-          )
-        );
-
-      waveFill.assign(
-        max(
-          waveFill,
-          step(min(planeLaneOffsets.x, planeLaneOffsets.y), CELL_CENTER_OFFSET)
-            .mul(step(NO_LANE_POSITION, planeLanePosition))
-            .mul(max(smoothstep(NO_ENERGY, FULL_ENERGY, passedLevel), crossingFill))
-        )
-      );
-      glow.addAssign(
-        this.getFrontGlow({
-          ray,
-          cellOrigin: originCellOrigin,
-          frontDistance,
-          frontBrightnessLevels: frontLevels,
-          frontHeightLevels: frontLevels
-        })
-      );
-      glow.addAssign(
-        this.getWallGlow({
-          ray,
-          heights: sideHits.heights,
-          spanStartDistances: sideLaneDistances,
-          spanEndDistances: frontDistance.sub(sideLaneDistances),
-          brightnessLevels: sideLevels,
-          heightLevels: sideLevels
-        })
-      );
-    });
-
-    return { glow, waveFill };
+    return vec4(this.strokeColor, min(lineCoverage.add(lightCoverage), 1));
   }
 }

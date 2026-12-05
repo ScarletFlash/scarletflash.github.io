@@ -1,27 +1,17 @@
+import { type } from 'arktype';
+import { PageDirection } from '../declarations/enums/page-direction.enum';
 import { type PageNavigationInformation } from '../declarations/interfaces/page-navigation-information.interface';
-import { isPageDirection } from './is-page-direction.utility';
+
+const validatePageNavigationInformation = type.declare<PageNavigationInformation>().type({
+  direction: type.enumerated(PageDirection.Previous, PageDirection.Next),
+  velocityPixelsPerMillisecond: 'number | null',
+  isGestureDriven: 'boolean'
+});
 
 export function getPageNavigationInformation(navigationInformation: unknown): PageNavigationInformation | null {
   if (navigationInformation === undefined) {
     return null;
   }
 
-  if (
-    typeof navigationInformation !== 'object' ||
-    navigationInformation === null ||
-    !('direction' in navigationInformation) ||
-    !isPageDirection(navigationInformation.direction) ||
-    !('velocityPixelsPerMillisecond' in navigationInformation) ||
-    (navigationInformation.velocityPixelsPerMillisecond !== null &&
-      typeof navigationInformation.velocityPixelsPerMillisecond !== 'number')
-  ) {
-    throw new Error(
-      `Expected the home page navigation information to carry a page direction and a velocity, but got [${JSON.stringify(navigationInformation)}]`
-    );
-  }
-
-  return {
-    direction: navigationInformation.direction,
-    velocityPixelsPerMillisecond: navigationInformation.velocityPixelsPerMillisecond
-  };
+  return validatePageNavigationInformation.assert(navigationInformation);
 }

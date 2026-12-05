@@ -1,0 +1,46 @@
+<span
+  #arcLengthGauge
+  class="pointer-events-none invisible absolute h-0 w-(--referral-arc-length)"
+  aria-hidden="true"
+></span>
+
+<span
+  #itemSizeGauge
+  class="pointer-events-none invisible absolute h-0 w-[calc(var(--referral-logo-size)+--spacing(4))]"
+  aria-hidden="true"
+></span>
+
+<ul
+  class="absolute inset-0"
+  aria-label="Referral products"
+>
+  @for (ringItem of ringItems(); track ringItem.step) {
+    <li
+      class="pointer-events-none absolute top-1/2 left-1/2"
+      [style.translate]="ringItem.translate"
+      [style.rotate.rad]="ringItem.rotationRadians"
+    >
+      <a
+        class="pointer-events-auto absolute flex w-max -translate-1/2 rounded-full p-2 outline-offset-2 outline-accent focus-visible:outline-2"
+        draggable="false"
+        queryParamsHandling="preserve"
+        [routerLink]="[ringItem.referral]"
+        [replaceUrl]="true"
+        [preserveFragment]="true"
+        [attr.aria-current]="ringItem.referral === selectedReferral() ? 'page' : null"
+        (focus)="focusProduct(ringItem.referral)"
+      >
+        <img
+          class="pointer-events-none size-(--referral-logo-size) invert transition-opacity duration-300 ease-out motion-reduce:transition-none"
+          [class.opacity-50]="ringItem.referral !== selectedReferral()"
+          draggable="false"
+          width="120"
+          height="120"
+          priority
+          [ngSrc]="ringItem.card.iconSrc"
+          [alt]="ringItem.card.name"
+        />
+      </a>
+    </li>
+  }
+</ul>

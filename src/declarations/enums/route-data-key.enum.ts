@@ -1,4 +1,5 @@
 export const enum RouteDataKey {
   IsPageSequence = 'isPageSequence',
-  BackgroundMotion = 'backgroundMotion'
+  Background = 'background',
+  RestingEdge = 'restingEdge'
 }

@@ -38,8 +38,22 @@
       "dependsOn": ["linter__fix", "formatter__fix"],
       "outputLogs": "errors-only"
     },
+    "build__dev": {
+      "cache": false,
+      "dependsOn": ["prebuild"]
+    },
+    "build__prod": {
+      "cache": false,
+      "dependsOn": ["prebuild"]
+    },
+    "build__watch": {
+      "cache": false,
+      "dependsOn": ["prebuild"],
+      "persistent": true
+    },
     "compiler__check": {
       "cache": true,
+      "dependsOn": ["compiler__check:scripts"],
       "inputs": [
         "./**/*.{js,ts,tsx,html}",
         "./**/tsconfig.*",
@@ -48,6 +62,18 @@
         "!./out-tsc/",
         "!./dist/",
         "!./.angular/"
+      ],
+      "outputLogs": "errors-only",
+      "outputs": []
+    },
+    "compiler__check:scripts": {
+      "cache": true,
+      "inputs": [
+        "./do-*.script.ts",
+        "./src/declarations/constants/*-image-widths.ts",
+        "./tsconfig.json",
+        "./tsconfig.scripts.json",
+        "./package.json"
       ],
       "outputLogs": "errors-only",
       "outputs": []
@@ -116,6 +142,17 @@
       "outputLogs": "errors-only",
       "outputs": ["./**/*.{js,mjs,ts,mts,tsx,html}", "!./node_modules/", "!./out-tsc/", "!./dist/", "!./.angular/"]
     },
+    "prebuild": {
+      "cache": true,
+      "inputs": [
+        "./do-prebuild.script.ts",
+        "./src/assets/**",
+        "./src/declarations/constants/*-image-widths.ts",
+        "./package.json"
+      ],
+      "outputLogs": "errors-only",
+      "outputs": ["./public/assets/**"]
+    },
     "spell-checker__check": {
       "cache": true,
       "inputs": [
@@ -123,6 +160,7 @@
         "!./node_modules/",
         "!./out-tsc/",
         "!./dist/",
+        "!./public/assets/",
         "!./.angular/",
         "!./.git",
         "!./.turbo/",
@@ -130,6 +168,11 @@
       ],
       "outputLogs": "errors-only",
       "outputs": []
+    },
+    "start__dev": {
+      "cache": false,
+      "dependsOn": ["prebuild"],
+      "persistent": true
     }
   },
   "ui": "stream"

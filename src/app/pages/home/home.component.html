@@ -1,11 +1,23 @@
 <section
   #root
-  class="select-none"
-  [class]="revealPhaseClasses()"
+  class="overflow-x-clip select-none"
+  [class]="{
+    'opacity-100': !isContentHidden(),
+    visible: !isContentHidden(),
+    'transition-[opacity,visibility]': !isContentHidden(),
+    'duration-500': !isContentHidden(),
+    'motion-reduce:duration-0': !isContentHidden(),
+    'delay-5000': isRevealDelayed(),
+    'starting:opacity-0': isRevealDelayed(),
+    'starting:invisible': isRevealDelayed(),
+    'opacity-0': isContentHidden(),
+    invisible: isContentHidden(),
+    'transition-none': isContentHidden()
+  }"
 >
   @defer (on idle) {
     <app-background
-      class="pointer-events-none fixed inset-x-0 top-0 -z-10 h-lvh"
+      class="pointer-events-none fixed inset-x-0 top-0 -z-10 h-lvh bg-black"
       movement-step-duration="2000"
       cell-fill-duration="500"
       cell-fade-duration="3000"
@@ -20,13 +32,11 @@
       cell-dent-shading="35"
       cell-glow-height="33"
       cell-glow-lean="30"
-      [tilt]="scrollStateService.tilt"
-      [autoMovementSpeedFactor]="scrollStateService.autoMovementSpeedFactor"
-      [contentScrollDistance]="slidingContentScrollDistance"
+      [state]="backgroundStateService.state"
     />
   }
 
-  <section class="in-[:active-view-transition]:[view-transition-name:home-page]">
-    <router-outlet [routerOutletData]="isFirstScreenAligned()" />
+  <section class="@container mx-auto max-w-(--breakpoint-2xl)">
+    <router-outlet [routerOutletData]="isPageLeaving()" />
   </section>
 </section>

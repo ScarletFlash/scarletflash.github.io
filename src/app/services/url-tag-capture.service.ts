@@ -5,6 +5,7 @@ import type { PostHog } from 'posthog-js';
 import { PosthogClientService } from './posthog-client.service';
 
 const TAG_QUERY_PARAMETER_NAME = 't';
+const URL_TAG_DETECTED_EVENT_NAME = 'url_tag_detected';
 
 @Service()
 export class UrlTagCaptureService {
@@ -24,7 +25,7 @@ export class UrlTagCaptureService {
     }
 
     this.posthogClientService.client
-      .then((posthog: PostHog | null) => posthog?.capture('url_tag_detected', { tag }))
+      .then((posthog: PostHog | null) => posthog?.capture(URL_TAG_DETECTED_EVENT_NAME, { tag }))
       .catch((reason: unknown) => {
         // eslint-disable-next-line no-console
         console.error(reason);

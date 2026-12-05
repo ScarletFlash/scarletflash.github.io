@@ -42,6 +42,11 @@
                 "output": "icons"
               },
               {
+                "glob": "{raycast,warp}.svg",
+                "input": "node_modules/simple-icons/icons",
+                "output": "referrals"
+              },
+              {
                 "glob": "**/*",
                 "input": "public"
               },

@@ -1,0 +1,1 @@
+export const PRIMARY_POINTER_BUTTON = 0;

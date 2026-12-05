@@ -1,0 +1,62 @@
+<section
+  #track
+  class="max-md:flex max-md:h-dvh max-md:[scrollbar-width:none] max-md:overflow-x-auto max-md:overflow-y-hidden max-md:overscroll-x-contain md:contents"
+  [class.snap-x]="isTrackSnapped()"
+  [class.snap-mandatory]="isTrackSnapped()"
+>
+  <section
+    class="sticky top-0 left-0 h-dvh w-full shrink-0 overflow-clip [--referral-arc-length:calc(var(--referral-logo-size)*2.4)] [--referral-logo-size:min(15cqw,19svh)] [--referral-ring-size:140cqw] max-md:-mr-[100%] md:-mb-[100dvh] md:overflow-x-visible md:[--referral-logo-size:min(15svh,19cqw)] md:[--referral-ring-size:140svh]"
+  >
+    @for (slideReferralCard of slideReferralCards(); track slideReferralCard.name) {
+      <app-referral-slides
+        class="absolute transition-[opacity,scale] duration-500 ease-out motion-reduce:transition-none max-md:bottom-1/2 max-md:left-1/2 max-md:w-9/10 max-md:-translate-x-1/2 md:top-1/2 md:left-[calc(100%*5/6)] md:w-[60cqw] md:-translate-x-1/2 md:-translate-y-3/4 starting:scale-90 starting:opacity-0"
+        animate.leave="opacity-0 scale-90"
+        [slides]="slideReferralCard.slides"
+      />
+    }
+
+    <section class="max-md:absolute max-md:inset-x-4 max-md:bottom-4 md:contents">
+      <section
+        class="max-md:contents md:pointer-events-none md:absolute md:inset-y-0 md:right-0 md:-left-(--referral-ring-size) md:[mask-image:linear-gradient(to_right,transparent_calc(var(--referral-ring-size)-var(--referral-logo-size)*2),black_var(--referral-ring-size))]"
+      >
+        <app-referral-ring
+          class="pointer-events-auto absolute max-md:-top-[calc(--spacing(8)+var(--referral-logo-size)/2)] max-md:left-1/2 max-md:-translate-x-1/2 md:top-1/2 md:right-[calc(100cqw*5/6)] md:-translate-y-1/2"
+          [layout]="layout()"
+          [progress]="ringProgress()"
+          [selectedReferral]="selectedReferral()"
+          (turnStart)="startTurn()"
+          (turn)="turn($event)"
+          (turnEnd)="endTurn()"
+          (productFocus)="scrollToReferral($event)"
+        />
+      </section>
+
+      <app-referral-information
+        class="max-md:relative max-md:mx-auto md:absolute md:top-1/2 md:right-16 md:left-[calc(100%/6+var(--referral-logo-size)/2+--spacing(8))] md:-translate-y-1/2"
+        [referralCard]="selectedReferralCard()"
+      />
+    </section>
+
+    <p
+      class="sr-only"
+      aria-live="polite"
+    >
+      {{ settledReferralCard().name }}
+    </p>
+  </section>
+
+  @for (cycleStep of cycleSteps; track cycleStep) {
+    <section
+      class="h-full w-full shrink-0 snap-start md:hidden"
+      aria-hidden="true"
+    ></section>
+  }
+</section>
+
+@for (referral of referrals; track referral) {
+  <section
+    #step
+    class="h-svh snap-start last:h-dvh max-md:hidden"
+    aria-hidden="true"
+  ></section>
+}

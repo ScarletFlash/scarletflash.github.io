@@ -2,6 +2,7 @@ import {
   Component,
   DOCUMENT,
   DestroyRef,
+  ElementRef,
   ErrorHandler,
   Injector,
   Renderer2,
@@ -11,25 +12,23 @@ import {
   effect,
   inject,
   signal,
-  viewChild,
-  type ElementRef
+  viewChild
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterOutlet, type Event, type Route } from '@angular/router';
-import { animationFrames, exhaustMap, filter, map, take } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterOutlet, type Route } from '@angular/router';
+import { animationFrames, exhaustMap, filter, take } from 'rxjs';
+import { DocumentElementClass } from '../../../declarations/enums/document-element-class.enum';
 import { PageEdge } from '../../../declarations/enums/page-edge.enum';
 import { type PageNavigationInformation } from '../../../declarations/interfaces/page-navigation-information.interface';
+import { getDefaultView } from '../../../utilities/get-default-view.utility';
 import { getNeighbourPageRoute } from '../../../utilities/get-neighbour-page-route.utility';
-import { isNavigationEnd } from '../../../utilities/is-navigation-end.utility';
 import { BackgroundComponent } from '../../components/background/background.component';
+import { BackgroundStateService } from '../../services/background-state.service';
 import { PageEdgeGestureService } from '../../services/page-edge-gesture.service';
 import { PageSlideService } from '../../services/page-slide.service';
 import { ScrollStateService } from '../../services/scroll-state.service';
 
 const VISIBLE_VISIBILITY = 'visible';
-const HOME_OVERSCROLL_CLASS = 'overscroll-y-none';
-const REVEALED_CONTENT_CLASSES =
-  'opacity-100 visible transition-[opacity,visibility] duration-500 motion-reduce:duration-0';
 
 const enum RevealPhase {
   Fallback,
@@ -40,18 +39,24 @@ const enum RevealPhase {
 @Component({
   selector: 'app-home',
   imports: [RouterOutlet, BackgroundComponent],
-  providers: [ScrollStateService, PageEdgeGestureService],
+  providers: [ScrollStateService, BackgroundStateService, PageEdgeGestureService],
   templateUrl: './home.component.html',
   encapsulation: ViewEncapsulation.None
 })
 export class HomeComponent {
   private readonly root = viewChild.required<ElementRef<HTMLElement>>('root');
 
+  private readonly background = viewChild<BackgroundComponent, ElementRef<HTMLElement>>(BackgroundComponent, {
+    read: ElementRef
+  });
+
   private readonly activatedRoute = inject(ActivatedRoute);
 
   private readonly router = inject(Router);
 
-  protected readonly scrollStateService = inject(ScrollStateService);
+  private readonly scrollStateService = inject(ScrollStateService);
+
+  protected readonly backgroundStateService = inject(BackgroundStateService);
 
   private readonly pageEdgeGestureService = inject(PageEdgeGestureService);
 
@@ -63,53 +68,31 @@ export class HomeComponent {
 
   private readonly destroyRef = inject(DestroyRef);
 
-  private readonly pageRoute = toSignal(
-    this.router.events.pipe(
-      filter(isNavigationEnd),
-      map(() => this.getPageRoute())
-    ),
-    { initialValue: this.getPageRoute() }
-  );
+  private readonly document = inject(DOCUMENT);
 
   private readonly revealPhase = signal(
     this.scrollStateService.landingEdge() === PageEdge.Start ? RevealPhase.Revealed : RevealPhase.Fallback
   );
 
-  protected readonly revealPhaseClasses = computed(() => {
-    const phase = this.revealPhase();
-    switch (phase) {
-      case RevealPhase.Fallback:
-        return `${REVEALED_CONTENT_CLASSES} delay-5000 starting:opacity-0 starting:invisible`;
-      case RevealPhase.Hidden:
-        return 'opacity-0 invisible transition-none';
-      case RevealPhase.Revealed:
-        return REVEALED_CONTENT_CLASSES;
-      default:
-        throw new Error(`Expected a known reveal phase, but got [${String(phase)}]`);
-    }
-  });
+  protected readonly isContentHidden = computed(() => this.revealPhase() === RevealPhase.Hidden);
+
+  protected readonly isRevealDelayed = computed(() => this.revealPhase() === RevealPhase.Fallback);
 
   private readonly isScrollStateSynchronized = signal(false);
 
-  protected readonly isFirstScreenAligned = computed(
-    () => this.isScrollStateSynchronized() && this.scrollStateService.isOpeningAligned()
-  );
-
-  protected readonly slidingContentScrollDistance = computed(
-    () => this.scrollStateService.contentScrollDistanceAfterAlignment() - this.pageSlideService.gridSlideOffset()
-  );
+  protected readonly isPageLeaving = signal(false);
 
   constructor() {
     const renderer = inject(Renderer2);
-    const documentElement = inject(DOCUMENT).documentElement;
-    renderer.addClass(documentElement, HOME_OVERSCROLL_CLASS);
+    const documentElement = this.document.documentElement;
+    renderer.addClass(documentElement, DocumentElementClass.OverscrollContainment);
     this.destroyRef.onDestroy(() => {
-      renderer.removeClass(documentElement, HOME_OVERSCROLL_CLASS);
+      renderer.removeClass(documentElement, DocumentElementClass.OverscrollContainment);
     });
 
-    this.router.events
+    this.scrollStateService.pageArrivals
       .pipe(
-        filter((event: Event) => isNavigationEnd(event) && this.isScrollStateSynchronized()),
+        filter(() => this.isScrollStateSynchronized()),
         takeUntilDestroyed()
       )
       .subscribe(() =>
@@ -134,7 +117,7 @@ export class HomeComponent {
 
           const neighbourPageRoute = getNeighbourPageRoute({
             pageRoutes,
-            pageRoute: this.pageRoute(),
+            pageRoute: this.scrollStateService.pageRoute(),
             direction: navigationInformation.direction
           });
           if (neighbourPageRoute === undefined) {
@@ -145,6 +128,7 @@ export class HomeComponent {
             throw new Error('Expected every home page route to declare its path');
           }
 
+          this.isPageLeaving.set(true);
           this.scrollStateService.measure();
           await this.waitForNextRender();
           await this.router
@@ -158,6 +142,7 @@ export class HomeComponent {
             .catch((error: unknown) => {
               this.errorHandler.handleError(error);
             });
+          this.isPageLeaving.set(false);
           await this.waitForNextRender();
         }),
         takeUntilDestroyed()
@@ -172,12 +157,22 @@ export class HomeComponent {
       this.scrollStateService.scrollToLandingEdge();
     });
 
+    effect(() => {
+      this.pageSlideService.setBackgroundElement(this.background()?.nativeElement ?? null);
+    });
+    this.destroyRef.onDestroy(() => {
+      this.pageSlideService.setPageContentElement(null);
+      this.pageSlideService.setBackgroundElement(null);
+    });
+
     afterNextRender(() => {
       this.scrollStateService.observe();
       this.pageEdgeGestureService.observe();
-      history.scrollRestoration = 'manual';
+      this.pageSlideService.setPageContentElement(this.root().nativeElement);
+      const defaultView = getDefaultView(this.document);
+      defaultView.history.scrollRestoration = 'manual';
 
-      if (getComputedStyle(this.root().nativeElement).visibility === VISIBLE_VISIBILITY) {
+      if (defaultView.getComputedStyle(this.root().nativeElement).visibility === VISIBLE_VISIBILITY) {
         this.isScrollStateSynchronized.set(true);
         return;
       }
@@ -190,15 +185,6 @@ export class HomeComponent {
           this.isScrollStateSynchronized.set(true);
         });
     });
-  }
-
-  private getPageRoute(): Route {
-    const pageRoute = this.activatedRoute.snapshot.firstChild?.routeConfig;
-    if (pageRoute === null || pageRoute === undefined) {
-      throw new Error('Expected the home route to render one of its page routes');
-    }
-
-    return pageRoute;
   }
 
   private waitForNextRender(): Promise<void> {
