@@ -60,5 +60,16 @@ export const REFERRAL_CARD_BY_REFERRAL: ReadonlyMap<Referral, ReferralCard> = ne
       linkTitle: 'Get Bevel',
       slides: []
     }
+  ],
+  [
+    Referral.Runna,
+    {
+      name: 'Runna',
+      description: 'Personalized running coach with training plans from your first 5K to a marathon',
+      iconSrc: '/icons/image.svg',
+      href: 'https://web.runna.com/redeem?code=RUNNANE05027',
+      linkTitle: 'Get Runna',
+      slides: []
+    }
   ]
 ]);
