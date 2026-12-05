@@ -11,7 +11,7 @@ export const REFERRAL_CARD_BY_REFERRAL: ReadonlyMap<Referral, ReferralCard> = ne
       iconSrc: '/referrals/arc.svg',
       href: 'https://arc.net/gift/dc4d6306',
       linkTitle: 'Get Arc',
-      photos: []
+      slides: []
     }
   ],
   [
@@ -22,7 +22,7 @@ export const REFERRAL_CARD_BY_REFERRAL: ReadonlyMap<Referral, ReferralCard> = ne
       iconSrc: '/referrals/raycast.svg',
       href: 'https://raycast.com/?via=scarletflash',
       linkTitle: 'Get Raycast',
-      photos: [
+      slides: [
         {
           description: 'Raycast root search window',
           width: 1600,
@@ -58,7 +58,7 @@ export const REFERRAL_CARD_BY_REFERRAL: ReadonlyMap<Referral, ReferralCard> = ne
       iconSrc: '/referrals/warp.svg',
       href: 'https://app.warp.dev/referral/LQ9NGV',
       linkTitle: 'Get Warp',
-      photos: []
+      slides: []
     }
   ]
 ]);

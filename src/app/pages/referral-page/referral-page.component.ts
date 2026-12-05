@@ -46,8 +46,8 @@ import { getScrollMeasurement } from '../../../utilities/get-scroll-measurement.
 import { PageEdgeGestureService } from '../../services/page-edge-gesture.service';
 import { PageSlideService } from '../../services/page-slide.service';
 import { ReferralInformationComponent } from './components/referral-information/referral-information.component';
-import { ReferralPhotosComponent } from './components/referral-photos/referral-photos.component';
 import { ReferralRingComponent } from './components/referral-ring/referral-ring.component';
+import { ReferralSlidesComponent } from './components/referral-slides/referral-slides.component';
 
 const SCROLL_IDLE_DEBOUNCE_TIME_MILLISECONDS = 150;
 const SCROLL_POSITION_TOLERANCE_PIXELS = 1;
@@ -93,7 +93,7 @@ interface Excursion {
 
 @Component({
   selector: 'app-referral-page',
-  imports: [ReferralRingComponent, ReferralInformationComponent, ReferralPhotosComponent],
+  imports: [ReferralRingComponent, ReferralInformationComponent, ReferralSlidesComponent],
   templateUrl: './referral-page.component.html',
   encapsulation: ViewEncapsulation.None,
   host: {
@@ -159,8 +159,8 @@ export class ReferralPageComponent {
 
   private readonly settledReferral = signal(this.productReferral());
 
-  protected readonly photoReferralCards = computed(() =>
-    [this.selectedReferralCard()].filter((referralCard: ReferralCard) => referralCard.photos.length > 0)
+  protected readonly slideReferralCards = computed(() =>
+    [this.selectedReferralCard()].filter((referralCard: ReferralCard) => referralCard.slides.length > 0)
   );
 
   protected readonly settledReferralCard = computed(() =>

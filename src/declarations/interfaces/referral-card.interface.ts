@@ -1,4 +1,4 @@
-import { type ReferralPhoto } from './referral-photo.interface';
+import { type ReferralSlide } from './referral-slide.interface';
 
 export interface ReferralCard {
   readonly name: string;
@@ -6,5 +6,5 @@ export interface ReferralCard {
   readonly iconSrc: string;
   readonly href: string;
   readonly linkTitle: string;
-  readonly photos: readonly ReferralPhoto[];
+  readonly slides: readonly ReferralSlide[];
 }

@@ -2,7 +2,7 @@ import { glob, mkdir, rm } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import sharp from 'sharp';
 import { AVATAR_IMAGE_WIDTHS } from './src/declarations/constants/avatar-image-widths.ts';
-import { REFERRAL_PHOTO_IMAGE_WIDTHS } from './src/declarations/constants/referral-photo-image-widths.ts';
+import { REFERRAL_SLIDE_IMAGE_WIDTHS } from './src/declarations/constants/referral-slide-image-widths.ts';
 
 interface ImageVariantSet {
   readonly sourcePattern: string;
@@ -28,7 +28,7 @@ const PLACEHOLDER_QUALITY = 50;
 const COMPRESSION_EFFORT = 6;
 const IMAGE_VARIANT_SETS: readonly ImageVariantSet[] = [
   { sourcePattern: 'avatar.webp', widths: AVATAR_IMAGE_WIDTHS },
-  { sourcePattern: 'raycast/*.png', widths: REFERRAL_PHOTO_IMAGE_WIDTHS }
+  { sourcePattern: 'raycast/*.png', widths: REFERRAL_SLIDE_IMAGE_WIDTHS }
 ];
 
 const imageVariants: readonly ImageVariant[] = (

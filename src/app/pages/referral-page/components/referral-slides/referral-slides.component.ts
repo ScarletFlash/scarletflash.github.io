@@ -17,10 +17,10 @@ import {
 import { animate } from 'motion';
 import { COLOR_SCHEMES } from '../../../../../declarations/constants/color-schemes';
 import { DEFAULT_COLOR_SCHEME } from '../../../../../declarations/constants/default-color-scheme';
-import { REFERRAL_PHOTO_IMAGE_WIDTHS } from '../../../../../declarations/constants/referral-photo-image-widths';
+import { REFERRAL_SLIDE_IMAGE_WIDTHS } from '../../../../../declarations/constants/referral-slide-image-widths';
 import { type ColorScheme } from '../../../../../declarations/enums/color-scheme.enum';
 import { Opacity } from '../../../../../declarations/enums/opacity.enum';
-import { type ReferralPhoto } from '../../../../../declarations/interfaces/referral-photo.interface';
+import { type ReferralSlide } from '../../../../../declarations/interfaces/referral-slide.interface';
 import { getDefaultView } from '../../../../../utilities/get-default-view.utility';
 import { getReducedMotionMediaQueryList } from '../../../../../utilities/get-reduced-motion-media-query-list.utility';
 import { getWidthDescriptors } from '../../../../../utilities/get-width-descriptors.utility';
@@ -37,24 +37,24 @@ const RESTING_SCALE = 1;
 const RESTING_OFFSET = '0%';
 const RESTING_DEPTH_PIXELS = 0;
 const RESTING_TILT_DEGREES = 0;
-const MINIMUM_SHUFFLED_PHOTO_COUNT = 2;
+const MINIMUM_SHUFFLED_SLIDE_COUNT = 2;
 const FRONT_STACK_POSITION = 0;
 
-interface PhotoSource {
+interface SlideSource {
   readonly colorScheme: ColorScheme;
   readonly src: string;
   readonly isDefault: boolean;
 }
 
-interface StackPhoto {
-  readonly photo: ReferralPhoto;
-  readonly sources: readonly PhotoSource[];
+interface StackSlide {
+  readonly slide: ReferralSlide;
+  readonly sources: readonly SlideSource[];
   readonly position: number;
   readonly isEntering: boolean;
 }
 
 @Component({
-  selector: 'app-referral-photos',
+  selector: 'app-referral-slides',
   imports: [NgOptimizedImage],
   viewProviders: [
     {
@@ -62,7 +62,7 @@ interface StackPhoto {
       useValue: (imageLoaderConfig: ImageLoaderConfig) => WidthVariantImageLoader.getImageSource(imageLoaderConfig)
     }
   ],
-  templateUrl: './referral-photos.component.html',
+  templateUrl: './referral-slides.component.html',
   encapsulation: ViewEncapsulation.None,
   host: {
     class: 'grid perspective-distant',
@@ -71,43 +71,43 @@ interface StackPhoto {
     '(pointerleave)': 'resumeShuffle()'
   }
 })
-export class ReferralPhotosComponent {
-  public readonly photos = input.required<readonly ReferralPhoto[]>();
+export class ReferralSlidesComponent {
+  public readonly slides = input.required<readonly ReferralSlide[]>();
 
-  protected readonly photoWidths = getWidthDescriptors(REFERRAL_PHOTO_IMAGE_WIDTHS);
+  protected readonly slideWidths = getWidthDescriptors(REFERRAL_SLIDE_IMAGE_WIDTHS);
 
   protected readonly maximumWidth = computed(() =>
-    Math.max(...this.photos().map((photo: ReferralPhoto) => photo.width))
+    Math.max(...this.slides().map((slide: ReferralSlide) => slide.width))
   );
 
   private readonly stackOrder = linkedSignal({
-    source: this.photos,
-    computation: (photos: readonly ReferralPhoto[]): readonly number[] =>
-      photos.map((_: ReferralPhoto, photoIndex: number) => photoIndex)
+    source: this.slides,
+    computation: (slides: readonly ReferralSlide[]): readonly number[] =>
+      slides.map((_: ReferralSlide, slideIndex: number) => slideIndex)
   });
 
-  private readonly fallingPhotoIndex = signal<number | null>(null);
+  private readonly fallingSlideIndex = signal<number | null>(null);
 
-  private readonly risingPhotoIndex = signal<number | null>(null);
+  private readonly risingSlideIndex = signal<number | null>(null);
 
-  protected readonly stackPhotos = computed((): readonly StackPhoto[] => {
+  protected readonly stackSlides = computed((): readonly StackSlide[] => {
     const stackOrder = this.stackOrder();
-    const fallingPhotoIndex = this.fallingPhotoIndex();
-    const risingPhotoIndex = this.risingPhotoIndex();
+    const fallingSlideIndex = this.fallingSlideIndex();
+    const risingSlideIndex = this.risingSlideIndex();
 
-    return this.photos().map((photo: ReferralPhoto, photoIndex: number): StackPhoto => ({
-      photo,
-      sources: COLOR_SCHEMES.map((colorScheme: ColorScheme): PhotoSource => ({
+    return this.slides().map((slide: ReferralSlide, slideIndex: number): StackSlide => ({
+      slide,
+      sources: COLOR_SCHEMES.map((colorScheme: ColorScheme): SlideSource => ({
         colorScheme,
-        src: photo.srcByColorScheme[colorScheme],
+        src: slide.srcByColorScheme[colorScheme],
         isDefault: colorScheme === DEFAULT_COLOR_SCHEME
       })),
-      position: photoIndex === fallingPhotoIndex ? FRONT_STACK_POSITION : stackOrder.indexOf(photoIndex),
-      isEntering: photoIndex === risingPhotoIndex
+      position: slideIndex === fallingSlideIndex ? FRONT_STACK_POSITION : stackOrder.indexOf(slideIndex),
+      isEntering: slideIndex === risingSlideIndex
     }));
   });
 
-  private readonly photoFrames = viewChildren<ElementRef<HTMLElement>>('photoFrame');
+  private readonly slideFrames = viewChildren<ElementRef<HTMLElement>>('slideFrame');
 
   private readonly isShufflePaused = signal(false);
 
@@ -141,23 +141,23 @@ export class ReferralPhotosComponent {
   }
 
   private async shuffle(): Promise<void> {
-    const [frontPhotoIndex, ...backPhotoIndexes] = this.stackOrder();
-    const frontPhotoFrame = this.photoFrames().at(frontPhotoIndex);
+    const [frontSlideIndex, ...backSlideIndexes] = this.stackOrder();
+    const frontSlideFrame = this.slideFrames().at(frontSlideIndex);
     if (
-      frontPhotoFrame === undefined ||
-      backPhotoIndexes.length < MINIMUM_SHUFFLED_PHOTO_COUNT - 1 ||
+      frontSlideFrame === undefined ||
+      backSlideIndexes.length < MINIMUM_SHUFFLED_SLIDE_COUNT - 1 ||
       this.isShufflePaused() ||
-      this.fallingPhotoIndex() !== null ||
-      this.risingPhotoIndex() !== null ||
+      this.fallingSlideIndex() !== null ||
+      this.risingSlideIndex() !== null ||
       getReducedMotionMediaQueryList(this.document).matches
     ) {
       return;
     }
 
-    this.fallingPhotoIndex.set(frontPhotoIndex);
-    this.stackOrder.set(backPhotoIndexes.concat(frontPhotoIndex));
+    this.fallingSlideIndex.set(frontSlideIndex);
+    this.stackOrder.set(backSlideIndexes.concat(frontSlideIndex));
     await animate(
-      frontPhotoFrame.nativeElement,
+      frontSlideFrame.nativeElement,
       {
         opacity: [Opacity.Visible, Opacity.Hidden],
         y: [RESTING_OFFSET, FALL_DROP],
@@ -166,10 +166,10 @@ export class ReferralPhotosComponent {
       },
       { duration: FALL_DURATION_SECONDS, ease: 'easeIn' }
     );
-    this.risingPhotoIndex.set(frontPhotoIndex);
-    this.fallingPhotoIndex.set(null);
+    this.risingSlideIndex.set(frontSlideIndex);
+    this.fallingSlideIndex.set(null);
     await animate(
-      frontPhotoFrame.nativeElement,
+      frontSlideFrame.nativeElement,
       {
         opacity: [Opacity.Hidden, Opacity.Visible],
         scale: [RISE_SCALE, RESTING_SCALE],
@@ -179,6 +179,6 @@ export class ReferralPhotosComponent {
       },
       { duration: RISE_DURATION_SECONDS, ease: 'easeOut' }
     );
-    this.risingPhotoIndex.set(null);
+    this.risingSlideIndex.set(null);
   }
 }
