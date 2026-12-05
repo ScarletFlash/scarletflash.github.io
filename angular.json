@@ -42,7 +42,7 @@
                 "output": "icons"
               },
               {
-                "glob": "{arc,raycast,warp}.svg",
+                "glob": "{raycast,warp}.svg",
                 "input": "node_modules/simple-icons/icons",
                 "output": "referrals"
               },

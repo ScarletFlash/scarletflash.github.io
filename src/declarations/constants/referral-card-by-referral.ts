@@ -4,17 +4,6 @@ import { type ReferralCard } from '../interfaces/referral-card.interface';
 
 export const REFERRAL_CARD_BY_REFERRAL: ReadonlyMap<Referral, ReferralCard> = new Map<Referral, ReferralCard>([
   [
-    Referral.Arc,
-    {
-      name: 'Arc',
-      description: 'A Chromium-based browser with AI enhancements and cool built-in tools',
-      iconSrc: '/referrals/arc.svg',
-      href: 'https://arc.net/gift/dc4d6306',
-      linkTitle: 'Get Arc',
-      slides: []
-    }
-  ],
-  [
     Referral.Raycast,
     {
       name: 'Raycast',
@@ -58,6 +47,17 @@ export const REFERRAL_CARD_BY_REFERRAL: ReadonlyMap<Referral, ReferralCard> = ne
       iconSrc: '/referrals/warp.svg',
       href: 'https://app.warp.dev/referral/LQ9NGV',
       linkTitle: 'Get Warp',
+      slides: []
+    }
+  ],
+  [
+    Referral.Bevel,
+    {
+      name: 'Bevel',
+      description: 'All-in-one health app tracking sleep, recovery, strain and nutrition from your wearables',
+      iconSrc: '/referrals/bevel.svg',
+      href: 'https://join.bevel.health/CN1H0K',
+      linkTitle: 'Get Bevel',
       slides: []
     }
   ]

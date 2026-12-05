@@ -1,5 +1,5 @@
 export enum Referral {
-  Arc = 'arc',
   Raycast = 'raycast',
-  Warp = 'warp'
+  Warp = 'warp',
+  Bevel = 'bevel'
 }
